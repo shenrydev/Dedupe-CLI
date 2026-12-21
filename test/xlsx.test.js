@@ -21,7 +21,11 @@ function dedupe(...argv) {
 
 function tempDir(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dedupe-xlsx-"));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  // Windows will not remove a folder while the process is still inside it.
+  t.after(() => {
+    if (!path.relative(dir, process.cwd()).startsWith("..")) process.chdir(os.tmpdir());
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
   return dir;
 }
 

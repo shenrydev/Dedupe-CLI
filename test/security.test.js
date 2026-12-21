@@ -152,7 +152,8 @@ test("the newer commands and options never print terminal control characters eit
     `Acme\u0007\u202e,A@acme.example,Eve\u2066,1 Main Street${esc}[0m,33912`,
     `Bolt${esc}[1m,b@bolt.example,Mal\u009b31m,,`,
   ].join("\n");
-  const first = path.join(dir, `one${esc}[31m.csv`);
+  // Windows refuses control characters in a file name, so the name is plain there.
+  const first = path.join(dir, process.platform === "win32" ? "one.csv" : `one${esc}[31m.csv`);
   const second = path.join(dir, "two.csv");
   fs.writeFileSync(first, text);
   fs.writeFileSync(second, text.replace("Bolt", "Cog"));

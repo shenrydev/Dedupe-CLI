@@ -68,7 +68,8 @@ test("--report writes one self-contained HTML page", (t) => {
 
 test("file content cannot inject markup into the HTML report", (t) => {
   const dir = tempDir(t);
-  const input = path.join(dir, "hostile <b>&.csv");
+  // Windows refuses < and > in a file name, so the name is plain there.
+  const input = path.join(dir, process.platform === "win32" ? "hostile &.csv" : "hostile <b>&.csv");
   fs.writeFileSync(input, HOSTILE);
   const file = path.join(dir, "audit.html");
   assert.equal(dedupe("audit", input, "--by", "3", "--report", file, "--limit", "50").code, 0);
