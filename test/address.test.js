@@ -92,6 +92,26 @@ test("a shared address alone needs review, and counts as its own kind for a stro
   assert.equal(withName.groups[0].confidence, "strong");
 });
 
+test("a group joined only by a shared address needs review, however strong its parts are", () => {
+  const result = match.findDuplicates([
+    { name: "Kestrel Yard Supply", email: "hello@kestrelyard.example", address: "220 Foundry Lane #5", postal: "83702" },
+    { name: "Kestrel Yard", email: "hello@kestrelyard.example" },
+    { name: "Fernhollow Labs", email: "sam@fernhollow.example", address: "220 Foundry Ln Unit 5", postal: "83702" },
+    { name: "Fernhollow", email: "sam@fernhollow.example" },
+  ]);
+  assert.equal(result.groups.length, 1);
+  assert.equal(result.groups[0].members.length, 4);
+  assert.equal(result.groups[0].confidence, "review");
+  // Without the shared building they are two separate strong groups.
+  const apart = match.findDuplicates([
+    { name: "Kestrel Yard Supply", email: "hello@kestrelyard.example", address: "220 Foundry Lane #5", postal: "83702" },
+    { name: "Kestrel Yard", email: "hello@kestrelyard.example" },
+    { name: "Fernhollow Labs", email: "sam@fernhollow.example", address: "9 Kiln Road", postal: "83702" },
+    { name: "Fernhollow", email: "sam@fernhollow.example" },
+  ]);
+  assert.deepEqual(apart.groups.map((group) => group.confidence), ["strong", "strong"]);
+});
+
 test("address columns are guessed only when the headers leave no doubt", () => {
   assert.deepEqual(match.guessAddressColumns(["Name", "Address", "City", "Postal Code"]), { address: 1, city: 2, postal: 3 });
   assert.deepEqual(match.guessAddressColumns(["Mailing Street", "Mailing City", "Mailing Zip"]), { address: 0, city: 1, postal: 2 });
