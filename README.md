@@ -4,7 +4,7 @@
 
 Find duplicate records in a CRM export from the command line.
 
-Point it at a CSV or .xlsx file of accounts, contacts or leads. It tells you which records are the same company or person, which one to keep, and which rows of a new list you already have. It can merge the duplicates into a cleaned copy, compare this week's export with last week's, and write a report you can send to someone. It runs on your machine, has no dependencies, and sends nothing anywhere.
+Point it at a CSV or .xlsx file of accounts, contacts or leads. It tells you which records are the same company or person, which one to keep, and which rows of a new list you already have. It can merge the duplicates into a cleaned copy, save a merge map of record IDs for a bulk merge in your CRM, compare this week's export with last week's, and write a report you can send to someone. It runs on your machine, has no dependencies, and sends nothing anywhere.
 
 It uses the same matching engine as the [CRM Dedupe Auditor](https://github.com/shenrydev/crm-dedupe-auditor), which does this in a browser. Use the browser tool for a one-off look. Use this when the file is large, when you want it in a script, or when you want a cleaned file out the other end.
 
@@ -47,7 +47,7 @@ Group 1. Strong match. 2 records
 
 The sample companies and people are made up.
 
-## The five commands
+## The commands
 
 | Command | What it does |
 |---|---|
@@ -56,6 +56,7 @@ The sample companies and people are made up.
 | `dedupe check <crm> <new>` | Checks a new list against your CRM file before you import it. |
 | `dedupe clean <file> --out <cleaned.csv>` | Writes a copy with the duplicate rows removed, or merged with `--merge`. |
 | `dedupe health <file>` | Shows how filled in and how clean each column is. |
+| `dedupe init <file>` | Shows the columns it would guess and which look doubtful, and can save them as a settings file. |
 | `dedupe trend <before> <now>` | Compares two exports of the same list: which groups are new, which were resolved. |
 
 A file can be CSV or .xlsx. Use `-` in place of a file to read standard input.
@@ -73,6 +74,7 @@ dedupe audit accounts.csv --out duplicate-groups.csv
 - `--email-domains` also links records whose emails share a company domain. Free mailboxes such as gmail.com are ignored.
 - `--by <column>` adds a breakdown by owner, source or any other column. See [Duplicates by owner or source](#duplicates-by-owner-or-source).
 - `--report <file>` saves a Markdown or HTML report. See [Reports](#reports).
+- `--merge-map <file>` saves the record IDs to merge, for every group. It needs `--id`. See [Merge map](#merge-map-record-ids-for-a-bulk-merge).
 
 ### audit with several files
 
@@ -122,6 +124,7 @@ dedupe clean accounts.csv --out accounts-clean.csv --removed removed-rows.csv
 - Removes duplicate rows from strong groups and keeps one record per group.
 - Groups that need a person to look at them are left alone. `--include-possible` removes those too.
 - `--removed` saves the rows that were taken out, with the row each one was a duplicate of.
+- `--merge-map` saves the record ID of each removed row beside the ID of the record that was kept. See [Merge map](#merge-map-record-ids-for-a-bulk-merge).
 - Without `--merge`, rows are removed, not merged. A value that existed only on a removed row is not in the cleaned file.
 - The cleaned copy is always CSV, also when the input is .xlsx.
 - Your original file is never changed.
@@ -148,6 +151,7 @@ Each conflict is listed in the removed rows file.
 - The same value typed two ways is not a conflict. "(555) 010-0101" and "555.010.0101" agree. So do "https://www.acme.example" and "acme.example/about".
 - With `--removed`, the removed rows file gains two columns: "Copied to kept row" lists the columns that row filled, and "Conflicts" lists each disagreement with both values.
 - Name your record ID column with `--id`. IDs always differ between duplicates, so they are left alone and not counted. The date column used by `--keep oldest` or `--keep newest` is left alone too.
+- To choose a column's value by a rule, and not from the kept record, see [Keep rules per column](#keep-rules-per-column).
 
 ### health
 
@@ -197,6 +201,164 @@ In both: 5
 - `--json` prints the result as JSON. `--report trend.md` or `--report trend.html` saves a report.
 - `--fail-on-duplicates` exits with code 1 only when there are new groups.
 - `--decisions` skips decided groups on both sides.
+
+### init
+
+```bash
+dedupe init sample/accounts.csv
+```
+
+```
+File: sample/accounts.csv (25 records)
+
+Columns guessed for matching
+  --name        Account Name
+  --website     Website
+  --email       Billing Email
+  --phone       Phone
+  --first-name  not found
+  --last-name   not found
+  --company     not found
+  --address     not found
+  --city        not found
+  --postal      not found
+
+Date column, for --keep oldest and newest: Created Date
+Could be the record ID, because no value is used twice: Account ID
+Record ID, for --id: Account ID
+
+Doubtful guesses: none
+
+Settings
+  {
+    "name": "Account Name",
+    "website": "Website",
+    "email": "Billing Email",
+    "phone": "Phone",
+    "dateColumn": "Created Date",
+    "id": "Account ID"
+  }
+
+Nothing was saved. Add --out <settings.json> to save these settings, then pass that file with --config.
+```
+
+- Run it first on a new export. It shows what the other commands would guess, before you trust a report built on those guesses.
+- It writes nothing unless you add `--out`. The name has to end in `.json`:
+
+```bash
+dedupe init sample/contacts.csv --out contacts-settings.json
+```
+
+```bash
+dedupe audit sample/contacts.csv --config contacts-settings.json
+```
+
+- The saved file is a [settings file](#settings-file) in the exact form `--config` reads. It holds column choices only. It cannot hold a file name.
+- A column is listed as a possible record ID when it has at least two values and no value is used twice. Columns already used for matching, and the date column, are not listed. One is chosen for `--id` only when its header reads like an ID and every record has a value. Otherwise name it yourself with `--id`.
+- "Doubtful guesses" looks at the values under each guessed column. It flags a column that is empty, a name or email column where most values repeat, an email, website, phone or address column where most values are not that kind of value, and a date column where most values cannot be read as dates.
+- To see a doubtful guess, point the name at the wrong column of the contacts sample:
+
+```bash
+dedupe init sample/contacts.csv --name Owner
+```
+
+```
+Doubtful guesses
+  --name  Owner: It holds 3 different values in 12 filled cells. Most values repeat, so it may not be a name.
+          To turn it off, add --name none, or set "name" to "none" in the settings file.
+```
+
+- Any column option you type is used in place of the guess and is saved. `--name none` is saved as `"name": "none"`, so the column stays off.
+- A header that would be misread, such as one that is only a number, is saved by its position.
+- `--json` prints the same as JSON.
+
+## Merge map: record IDs for a bulk merge
+
+A cleaned copy is a new file. To fix the records where they live, your CRM needs to know which record to merge into which. A merge map is that list.
+
+```bash
+dedupe clean sample/accounts.csv --out accounts-clean.csv --merge-map merge-map.csv --id "Account ID"
+```
+
+```
+File: sample/accounts.csv (25 records)
+Removed: 5 duplicate rows, keeping the most complete record in each group
+Kept: 20 records, saved to accounts-clean.csv
+Merge map: 5 rows saved to merge-map.csv, one for each record to merge into the one that was kept
+Left alone: 2 groups that need review. Run "dedupe audit" to see them, or add --include-possible to remove those too.
+Rows were removed, not merged. Values that existed only on a removed row are not in the cleaned file. Add --merge to keep them.
+```
+
+`merge-map.csv` from that run:
+
+```
+Winner ID,Loser ID,Group key,Match,Winner row,Loser row
+A-1001,A-1003,g-04c7cf5487efd667,Strong match,2,4
+A-1004,A-1007,g-3ca1da095eeacb9f,Strong match,5,8
+A-1005,A-1010,g-1627e3c3111833c1,Strong match,6,11
+A-1006,A-1015,g-fdb89b2a1c0dc8a3,Strong match,7,16
+A-1008,A-1013,g-e8259a9764d940ad,Strong match,9,14
+```
+
+- One row per record that would be merged away. "Winner ID" is the record that stays. "Loser ID" is the record to merge into it. A group of three records gives two rows with the same winner.
+- It needs `--id <column>`. A bulk merge is done by record ID, so without an ID column the map is refused.
+- With `clean`, the map holds the groups that `clean` acted on: strong matches, plus groups that need review when you add `--include-possible`. It always agrees with the cleaned copy.
+- With `audit`, the map holds every group, and the "Match" column says "Strong match" or "Needs review":
+
+```bash
+dedupe audit sample/accounts.csv --id "Account ID" --merge-map merge-map.csv
+```
+
+```
+Saved the merge map to merge-map.csv: 7 rows, one for each record that would be merged away.
+2 rows are from groups that need review. Read the Match column before you merge anything.
+```
+
+- A merge by ID is only safe when the ID points at one record. A merge is left out when the winner or the loser has an empty ID cell, or a filler such as N/A. A whole group is left out when one of its IDs is on more than one row of the file. Both are counted and printed, and are in the `--json` result.
+- Groups you marked "not a duplicate" with `--decisions` are not in the map.
+- "Group key" is the same key as in the saved groups file. "Winner row" and "Loser row" are row numbers in the file you read.
+- The map works on one file at a time, also with `audit`.
+- The winner is the record `--keep` picks. Use the same `--keep` rule when you make the map and when you merge.
+- The tool does not merge anything in your CRM. It writes the list. You load it with your CRM's own bulk merge or import tool, after you have read it.
+
+## Keep rules per column
+
+`--keep` picks one whole record. `--prefer` chooses the value for one column across the whole group. It works with `clean --merge`.
+
+```bash
+dedupe clean sample/accounts.csv --out accounts-clean.csv --removed removed-rows.csv --merge --keep oldest --id "Account ID" --prefer "Account Name=longest" --prefer "Phone=newest"
+```
+
+```
+File: sample/accounts.csv (25 records)
+Removed: 5 duplicate rows, keeping the oldest record in each group
+Kept: 20 records, saved to accounts-clean.csv
+Removed rows saved to removed-rows.csv
+Left alone: 2 groups that need review. Run "dedupe audit" to see them, or add --include-possible to remove those too.
+Filled: 5 empty cells on kept records, from the rows they replaced
+Conflicts: 0
+Keep rules: Account Name longest, Phone newest. 6 cells on kept records took a different value from a replaced row.
+```
+
+In that run the oldest record of the first group, A-1001, keeps its ID, website, email and date. Its name becomes "Harbor and Pine Logistics, Inc.", the longest name in the group, and its phone becomes "555.010.0101", the phone on the newest record. Without the two rules the same command reports 1 conflict, on Phone.
+
+| Rule | The value that is chosen |
+|---|---|
+| `kept` | The kept record's value. This is what happens without a rule. |
+| `longest` | The longest value in the group. |
+| `newest` | The value from the record with the newest date that has a value in this column. |
+| `oldest` | The value from the record with the oldest date that has a value in this column. |
+| `most-common` | The value most records in the group agree on. |
+| `filled-first` | The first value that is not empty, in file order. |
+
+- Write it as `--prefer "<column>=<rule>"`, once per column. The column is a header or a position. A header that holds an `=` of its own works, because the text is split at the last `=`.
+- `newest` and `oldest` go by the date column: the one named with `--date-column`, or the guessed one.
+- Empty cells and fillers such as N/A are never chosen.
+- A column a rule settles is not reported as a conflict. A rule does not settle a column when two different values tie, or when no date can be read for `newest` and `oldest`. That column is then merged the usual way: the kept record's value stays and the difference is counted as a conflict.
+- Values that mean the same, such as one phone number typed two ways, count as one value for `most-common` and for ties. The kept record's own text is used when it is among them.
+- With `--removed`, the removed rows file gains a "Chosen by rule" column. It says which rule took a value from that row, or which value a rule chose over that row's own.
+- The `--id` column cannot be given a rule. An unknown rule or column is refused with the list of what is allowed.
+- `--prefer` needs `--merge`. Rules can also be saved in a [settings file](#settings-file) under `prefer`. A rule typed on the command line wins over the file's rule for that column.
 
 ## Decisions: mark a group "not a duplicate" once
 
@@ -287,7 +449,8 @@ Save your choices once so the weekly run is one short command.
   "dateColumn": "Created Date",
   "closeNames": true,
   "by": "Owner",
-  "limit": 25
+  "limit": 25,
+  "prefer": { "Account Name": "longest", "Phone": "newest" }
 }
 ```
 
@@ -296,9 +459,11 @@ dedupe audit accounts.csv --config weekly.json
 ```
 
 - A settings file is read only when you name it with `--config`. Nothing is picked up from the current folder.
-- Allowed keys: `name`, `website`, `email`, `phone`, `firstName`, `lastName`, `company`, `address`, `city`, `postal`, `dateColumn`, `id`, `by`, `closeNames`, `emailDomains`, `maxShared`, `maxRows`, `limit`, `keep`.
+- `dedupe init <file> --out settings.json` writes one from the columns it guesses. See [init](#init).
+- Allowed keys: `name`, `website`, `email`, `phone`, `firstName`, `lastName`, `company`, `address`, `city`, `postal`, `dateColumn`, `id`, `by`, `closeNames`, `emailDomains`, `maxShared`, `maxRows`, `limit`, `keep`, `prefer`.
 - A column is a header in quotes or a position such as `3`. `closeNames` and `emailDomains` are `true` or `false`. `maxShared`, `maxRows` and `limit` are whole numbers.
-- A settings file cannot name a file to read or write, and cannot turn on `--force`. So it can never cause a write. `--out`, `--removed`, `--report` and `--decisions` have to be typed on the command line.
+- `prefer` is an object of column names and [keep rules](#keep-rules-per-column). It is used by `clean --merge` and ignored by everything else.
+- A settings file cannot name a file to read or write, and cannot turn on `--force`. So it can never cause a write. `--out`, `--removed`, `--merge-map`, `--report` and `--decisions` have to be typed on the command line.
 - An unknown key or a value of the wrong kind is refused with a message that names it.
 - What you type on the command line wins over the file.
 - The limit is 64 KB.
@@ -319,7 +484,7 @@ cat export.csv | dedupe audit -
 
 - An .xlsx file is read directly, with no extra software. The first sheet is read unless you name one with `--sheet`, by name or by position.
 - The first row that is not blank is the header row.
-- `-` in place of a file reads standard input, as CSV or .xlsx. It works for `audit`, `health`, `clean`, `trend` and either side of `check`, for one file per run.
+- `-` in place of a file reads standard input, as CSV or .xlsx. It works for `audit`, `health`, `init`, `clean`, `trend` and either side of `check`, for one file per run.
 - Saved files are always CSV.
 
 ## How matching works
@@ -379,13 +544,15 @@ Run `dedupe --help` for every option.
 | `--close-names` | audit, clean, trend | Also link names one typed character apart. |
 | `--email-domains` | audit, check, clean, trend | Also link records whose emails share a company domain. |
 | `--max-shared <n>` | all but health | Ignore a value shared by more than n records. Default 25. |
-| `--id <column>` | audit, clean, trend | The record ID column, for stable group keys. |
+| `--id <column>` | audit, clean, trend, init | The record ID column, for stable group keys and for the merge map. |
 | `--decisions <file>` | audit, clean, trend | Skip groups marked "not a duplicate" in a saved groups file. |
 | `--keep <rule>` | audit, clean, trend | `complete` (default), `oldest` or `newest`. |
-| `--date-column <column>` | audit, clean, trend | Date column for `oldest` and `newest`. |
+| `--date-column <column>` | audit, clean, trend, init | Date column for `oldest` and `newest`. |
+| `--prefer <column>=<rule>` | clean | With `--merge`, choose one column's value by a rule: `kept`, `longest`, `newest`, `oldest`, `most-common` or `filled-first`. Once per column. |
 | `--by <column>` | audit | Breakdown of duplicates by the values of a column. |
-| `--out <file>` | audit, check, clean | Save the groups, the checked list, or the cleaned copy. |
+| `--out <file>` | audit, check, clean, init | Save the groups, the checked list, the cleaned copy, or the settings file. |
 | `--removed <file>` | clean | Also save the rows that were removed. |
+| `--merge-map <file>` | audit, clean | Save winner and loser record IDs for a bulk merge. Needs `--id`. |
 | `--merge` | clean | Fill empty cells on the kept record from the rows it replaces. |
 | `--include-possible` | clean | Also remove rows from groups that need review. |
 | `--new-only` | check | With `--out`, save only the rows that are not in the CRM file. |
@@ -393,7 +560,7 @@ Run `dedupe --help` for every option.
 | `--json` | all | Print the result as JSON. |
 | `--limit <n>` | audit, check, trend | Groups or rows to print, and groups in a report. Default 10. |
 | `--excel` | audit, check, clean | Start saved CSV files with a byte order mark so accents open correctly in spreadsheet programs. |
-| `--force` | audit, check, clean, trend | Allow an output to replace a file that exists. |
+| `--force` | audit, check, clean, init, trend | Allow an output to replace a file that exists. |
 | `--sheet <name or n>` | all | The sheet to read from an .xlsx file. |
 | `--config <file.json>` | all | Load a settings file. |
 | `--max-rows <n>` | all | Read at most n records per file. Default 1,000,000. |
@@ -410,13 +577,18 @@ Run `dedupe --help` for every option.
 - It reads exports. It does not connect to your CRM and cannot change it.
 - Saved files are CSV, Markdown or HTML. It does not write .xlsx.
 - `clean` works on one file. `--merge` fills empty cells and keeps the kept record's value where rows disagree. It does not combine two values into one.
+- A keep rule from `--prefer` picks one existing value for a column. It does not combine values, and it leaves a tie between two different values as a conflict. `newest` and `oldest` need dates that can be read as text, so the note above about dates in .xlsx files applies.
+- A merge map is a list for you to load. The tool never merges, deletes or changes a record in your CRM, and it does not know your CRM's import format, so you may have to rename the columns. It covers one file, and it leaves out any merge it cannot name safely by ID.
+- In a merge map, as in every saved CSV, an ID that starts with `=`, `+`, `-` or `@` gets a leading `'`. Remove it before you load the file anywhere that would keep it.
+- `init` guesses columns from the header row, the same way the other commands do. It reads the values only to list possible ID columns and to flag doubtful guesses. Those flags are hints from simple counts, and a column with no flag can still be the wrong one. It does not choose `--keep`, `--close-names` or any other matching rule for you.
+- `init` saves the guessed date column as `dateColumn`. With a date column set, `clean --merge` leaves that column alone on the kept record, as it does with `--keep oldest` and `--keep newest`.
 - Address matching knows common English short forms. It does not look addresses up or correct them, and it does not treat "First" and "1st" as the same.
 - A Markdown report escapes everything from your file, but some viewers turn a plain web address into a link by themselves.
 - Matching is exact on cleaned values, plus the optional close-spelling match on names. It does not use AI and does not guess.
 
 ## Security
 
-Your file stays on your machine. The program has no dependencies, never opens a network connection, never changes the file it reads, and will not replace an existing file unless you pass `--force`. A settings file cannot make it write. An .xlsx file is unpacked in memory, within fixed size limits. Tests enforce each of these. See [SECURITY.md](SECURITY.md).
+Your file stays on your machine. The program has no dependencies, never opens a network connection, never changes the file it reads, and will not replace an existing file unless you pass `--force`. A settings file cannot make it write, and `init` writes one only when you pass `--out`. An .xlsx file is unpacked in memory, within fixed size limits. Tests enforce each of these. See [SECURITY.md](SECURITY.md).
 
 ## Development
 

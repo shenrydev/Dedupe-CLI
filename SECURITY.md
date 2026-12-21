@@ -7,18 +7,19 @@ A CRM export is customer data. This tool is built so that data never leaves your
 - It reads the files you name on the command line, and nothing else.
 - It never opens a network connection. There is no telemetry, no update check, and no login.
 - It never changes a file it reads.
-- It writes a file only when you pass `--out`, `--removed` or `--report`, and only to the path you give.
+- It writes a file only when you pass `--out`, `--removed`, `--merge-map` or `--report`, and only to the path you give.
 - It will not replace a file that already exists unless you pass `--force`.
 - Saved files are created so that only your user account can read them.
 - Nothing is kept between runs. There is no cache.
 - A settings file is read only when you name it with `--config`. Nothing is picked up from the current folder. A settings file can choose columns and matching rules. It cannot name a file to read or write and cannot turn on `--force`, so it can never cause a write.
 - An .xlsx file is unpacked in memory. Nothing inside it is ever written to disk.
+- `dedupe init` only prints, unless you pass `--out`. The settings file it then writes holds column choices and nothing else, and its name has to end in `.json`.
 
 ## How to check this yourself
 
 1. Read the source. It is eleven small files: `bin/dedupe.js`, `lib/cli.js`, `lib/csv.js`, `lib/match.js`, `lib/health.js`, `lib/merge.js`, `lib/config.js`, `lib/init.js`, `lib/keys.js`, `lib/report.js`, `lib/xlsx.js`.
 2. Search them for `require(`. The only modules loaded are Node's file system and path modules, the files above, and in one file, `lib/xlsx.js`, Node's built-in `zlib`. An .xlsx file is a zip of XML, and `zlib` is what unpacks it. It is used for one call that unpacks into memory with a size limit. It cannot open files or reach the network. A test fails if any other file loads it, or if that file loads anything else.
-3. Search them for `fs.`. Only `bin/dedupe.js` and `lib/cli.js` touch the file system, and `lib/cli.js` has exactly one call that writes.
+3. Search them for `fs.`. Only `bin/dedupe.js` and `lib/cli.js` touch the file system, and `lib/cli.js` has exactly one call that writes. The merge map and the settings file from `init` go through that same call.
 4. Open `package.json`. It lists no dependencies and no install scripts.
 5. Turn off your internet connection and run it. It works the same.
 
@@ -29,12 +30,15 @@ A CRM export is customer data. This tool is built so that data never leaves your
 | Your records being sent somewhere | The code loads no network module and has no code that makes a request. A test fails if one is added. |
 | A compromised dependency | There are none, and no lock file to tamper with. |
 | A script that runs when you install | The package has no install scripts. |
-| A cell that takes over your terminal | Text from a file is never printed raw. Control characters, escape sequences and text-direction overrides are replaced with spaces before anything is shown. This covers every command, including the `--by` breakdown and `trend`. |
+| A cell that takes over your terminal | Text from a file is never printed raw. Control characters, escape sequences and text-direction overrides are replaced with spaces before anything is shown. This covers every command, including the `--by` breakdown, `trend`, `init`, and the messages about `--prefer` and `--merge-map`. |
 | A cell that contains a spreadsheet formula | In every saved CSV file, a cell that starts with `=`, `+`, `-`, `@`, tab, or return gets a leading `'`, so a spreadsheet shows it as text. A plain signed number such as `-40` and a phone number such as `+1 555 010 0199` are left as typed, because they hold nothing a spreadsheet could run. The `'` means a spreadsheet shows the cell as text and does not run it. |
+| A record ID that contains a spreadsheet formula | A merge map is a saved CSV like the others, so its ID cells get the same leading `'`. The "Chosen by rule" notes in the removed rows file do too. |
 | A cell that injects markup into a report | Every value in an HTML report is escaped, so a cell holding `<script>` shows as text. The page has no scripts, loads nothing from anywhere, and carries a content security policy that blocks both even if something slipped through. In a Markdown report, pipes, backticks, brackets, angle brackets and emphasis marks are escaped, so a cell cannot break a table or add markup. |
-| Overwriting your data by mistake | An output can never be a file being read, including through a link to it. That covers every input: the data files, the settings file and the decisions file. An existing file is not replaced without `--force`. Two outputs cannot share a name. Every output is checked before the first one is written, and all writes go through one function. |
-| A settings file that writes somewhere | A settings file may only hold a fixed list of matching and printing choices. File names and `--force` are refused, as is any unknown key or wrong kind of value. It is read only when named and is limited to 64 KB. |
-| Odd option or key names reaching program internals | Options are checked against a fixed list. Settings file keys are checked against a fixed list too, so a key such as `__proto__` is refused and has no effect. |
+| Overwriting your data by mistake | An output can never be a file being read, including through a link to it. That covers every input: the data files, the settings file and the decisions file. An existing file is not replaced without `--force`. Two outputs cannot share a name. Every output, `--merge-map` and the settings file from `init` included, is checked before the first one is written, and all writes go through one function. |
+| A merge map that points a merge at the wrong record | A merge map names records by ID only, and needs `--id`. A merge is left out when either ID is empty or a filler. A whole group is left out when one of its IDs is on more than one row of the file. What was left out is counted and printed. |
+| An option value that was forgotten | An option that needs a value refuses another option in its place. `--out --force` stops with a message. It does not write a file named `--force`. |
+| A settings file that writes somewhere | A settings file may only hold a fixed list of matching and printing choices. File names and `--force` are refused, as is any unknown key or wrong kind of value. It is read only when named and is limited to 64 KB. The file `init` writes is built from that same list, and a test reads files it writes back through the settings reader. |
+| Odd option or key names reaching program internals | Options are checked against a fixed list. Settings file keys are checked against a fixed list too, so a key such as `__proto__` is refused and has no effect. Keep rules are looked up in a fixed list, and a column named in `--prefer` or under `prefer` is only ever text to find among the headers. |
 | Running text as code | The code has no `eval`, builds no functions from text, and starts no other programs. |
 | A huge or broken file | Files over 200 MB are refused, and so is standard input past 200 MB. Reading stops at 1,000,000 records unless you raise the limit. Files that are not text are refused. |
 | An .xlsx file built to exhaust memory (a zip bomb) | The reader unpacks only the few parts it needs, in memory, and refuses a workbook that unpacks to more than 400 MB in total, whatever sizes the file claims. More than 2,000 entries, or more than 50 million cells, is refused. |
@@ -50,7 +54,10 @@ Tests in `test/security.test.js` check these on every change, so a later edit ca
 - `npx github:shenrydev/dedupe-cli` runs whatever is in this repository at that moment. If that matters to you, clone the repository, read it, and run your own copy. You can also pin a commit: `npx github:shenrydev/dedupe-cli#<commit>`.
 - The saved files contain your records. Treat them like the original export. That includes reports and the decisions file.
 - `--json` output is meant for programs. If you print it to a terminal, file contents inside it are escaped by the JSON format, not by this tool's terminal cleaning.
-- The leading `'` added to formula-like cells is visible in some spreadsheet apps. Remove it before importing the file anywhere that would keep it.
+- The leading `'` added to formula-like cells is visible in some spreadsheet apps. Remove it before importing the file anywhere that would keep it. This matters most for a merge map, where the cell is a record ID.
+- A merge map is a list of suggestions by record ID. The tool cannot check it against your CRM. Loading it is your step, and a merge in a CRM usually cannot be undone. Read the map first, and merge groups marked "Needs review" only after looking at them.
+- A keep rule from `--prefer` replaces the kept record's value in the cleaned copy without counting a conflict. The removed rows file says which rule chose each value.
+- The settings file from `init` holds your column headers. If a header is sensitive, so is the file.
 - On Windows, the "only your user account can read saved files" protection depends on the folder's own permissions.
 - The tool matches on cleaned values. A group marked "strong match" is still a suggestion. Look before you delete. `clean --merge` keeps the kept record's value where rows disagree, so read the conflicts in the removed rows file.
 - A Markdown report is plain text with everything from your file escaped. Some viewers still turn a bare web address into a link. The HTML report does not.
