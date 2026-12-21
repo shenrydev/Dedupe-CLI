@@ -34,13 +34,16 @@ test("there are no dependencies and no install scripts", () => {
   assert.equal(fs.existsSync(path.join(root, "package-lock.json")), false);
 });
 
-test("the code only loads the file system and path modules, and its own files", () => {
+test("the code only loads the file system and path modules, zlib for .xlsx, and its own files", () => {
   const allowed = new Set(["node:fs", "node:path"]);
   sources.forEach((file) => {
     const code = read(file);
     for (const found of code.matchAll(/require\(\s*["']([^"']+)["']\s*\)/g)) {
       const name = found[1];
-      assert.ok(allowed.has(name) || name.startsWith("./") || name.startsWith("../"), `${file} loads ${name}`);
+      // zlib unpacks the parts of an .xlsx file in memory. Only the .xlsx
+      // reader may load it, and that reader may load nothing else.
+      const zlibInReader = file === "lib/xlsx.js" && name === "node:zlib";
+      assert.ok(zlibInReader || (file !== "lib/xlsx.js" && (allowed.has(name) || name.startsWith("./") || name.startsWith("../"))), `${file} loads ${name}`);
     }
     assert.doesNotMatch(code, /require\(\s*[^"'\s]/, `${file} loads a module by a computed name`);
     assert.doesNotMatch(code, /\bimport\s*\(/, `${file} uses dynamic import`);
@@ -207,6 +210,34 @@ test("a saved report holds no script, loads nothing, and escapes everything from
   // The report code itself contains no script tag and no link to load.
   const code = read("lib/report.js");
   assert.doesNotMatch(code, /<script|https?:\/\/|<link|<img/i);
+});
+
+test("the .xlsx reader unpacks in memory only, within fixed limits, and uses zlib for nothing but inflating", () => {
+  const xlsx = require("../lib/xlsx.js");
+  const code = read("lib/xlsx.js");
+  // It cannot touch the disk: it loads no file system or path module.
+  assert.deepEqual(Array.from(code.matchAll(/require\(\s*["']([^"']+)["']\s*\)/g), (found) => found[1]), ["node:zlib"]);
+  assert.doesNotMatch(code, /\bfs\.\w|\bpath\.\w|\bprocess\.\w/);
+  // The only zlib call is the one that inflates into memory with a size cap.
+  assert.deepEqual(code.match(/zlib\.\w+/g), ["zlib.inflateRawSync"]);
+  assert.match(code, /zlib\.inflateRawSync\(packed, \{ maxOutputLength:/);
+  assert.ok(xlsx.LIMITS.maxEntries <= 2000);
+  assert.ok(xlsx.LIMITS.maxUnpackedBytes <= 400 * 1024 * 1024);
+  assert.ok(xlsx.LIMITS.maxCells <= 50 * 1000 * 1000);
+  assert.ok(Object.isFrozen(xlsx.LIMITS));
+  assert.match(code, /<!DOCTYPE\|<!ENTITY/);
+  // Garbage that starts like a zip is refused, not thrown on.
+  const junk = Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.alloc(200, 0x41)]);
+  assert.equal(xlsx.read(junk).ok, false);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dedupe-sec-"));
+  try {
+    const file = path.join(dir, "junk.xlsx");
+    fs.writeFileSync(file, junk);
+    assert.equal(dedupe("audit", file).code, 2);
+    assert.deepEqual(fs.readdirSync(dir), ["junk.xlsx"]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("the sample files use only reserved example domains and phone numbers", () => {
