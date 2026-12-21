@@ -308,3 +308,73 @@ test("the test workflow is read only and pinned to a commit", () => {
   assert.match(workflow, /actions\/checkout@[0-9a-f]{40}/);
   assert.match(workflow, /persist-credentials: false/);
 });
+
+test("the merge map is checked and written like every other output", (t) => {
+  const dir = tempDir(t);
+  const input = path.join(dir, "accounts.csv");
+  fs.copyFileSync(sample, input);
+  const before = fs.readFileSync(input, "utf8");
+  const out = path.join(dir, "clean.csv");
+  const map = path.join(dir, "map.csv");
+
+  // Never over a file being read, also through a link, also with --force.
+  const link = path.join(dir, "link.csv");
+  fs.symlinkSync(input, link);
+  [input, link].forEach((target) => {
+    const result = dedupe("clean", input, "--id", "1", "--out", out, "--merge-map", target, "--force");
+    assert.equal(result.code, 2);
+    assert.match(result.err, /is a file being read/);
+  });
+  assert.equal(dedupe("audit", input, "--id", "1", "--merge-map", input, "--force").code, 2);
+  assert.equal(fs.readFileSync(input, "utf8"), before);
+
+  // Never the same file as another output, and never standard output.
+  assert.match(dedupe("clean", input, "--id", "1", "--out", out, "--merge-map", out).err, /named for two outputs/);
+  assert.match(dedupe("clean", input, "--id", "1", "--out", out, "--removed", map, "--merge-map", map).err, /named for two outputs/);
+  assert.match(dedupe("audit", input, "--id", "1", "--report", path.join(dir, "r.md"), "--merge-map", path.join(dir, "r.md")).err, /named for two outputs/);
+  assert.match(dedupe("clean", input, "--id", "1", "--out", out, "--merge-map", "-").err, /An output needs a file name/);
+
+  // An existing file is not replaced without --force, and the check comes
+  // before the first write, so the cleaned copy is not written either.
+  fs.writeFileSync(map, "keep me");
+  const blocked = dedupe("clean", input, "--id", "1", "--out", out, "--merge-map", map);
+  assert.equal(blocked.code, 2);
+  assert.match(blocked.err, /map\.csv already exists\. Use --force/);
+  assert.equal(fs.readFileSync(map, "utf8"), "keep me");
+  assert.equal(fs.existsSync(out), false);
+  const groups = path.join(dir, "groups.csv");
+  assert.equal(dedupe("audit", input, "--id", "1", "--out", groups, "--merge-map", map).code, 2);
+  assert.equal(fs.existsSync(groups), false);
+  assert.deepEqual(fs.readdirSync(dir).sort(), ["accounts.csv", "link.csv", "map.csv"]);
+
+  assert.equal(dedupe("clean", input, "--id", "1", "--out", out, "--merge-map", map, "--force").code, 0);
+  if (process.platform !== "win32") assert.equal(fs.statSync(map).mode & 0o777, 0o600);
+  // A settings file cannot name it.
+  assert.equal(require("../lib/config.js").parse(JSON.stringify({ mergeMap: map })).ok, false);
+});
+
+test("a merge map makes formula-like IDs safe and prints no control characters", (t) => {
+  const esc = "\u001b";
+  const dir = tempDir(t);
+  const file = path.join(dir, "ids.csv");
+  fs.writeFileSync(
+    file,
+    [
+      "ID,Name,Email",
+      '"=HYPERLINK(""http://evil.example"",""x"")",Acme,a@acme.example',
+      "+cmd,Acme Inc,a@acme.example",
+      "@sum,Bolt,b@bolt.example",
+      `-2+3${esc}[31m,Bolt Inc,b@bolt.example`,
+    ].join("\n"),
+  );
+  const map = path.join(dir, `map${esc}[2J.csv`);
+  const result = dedupe("audit", file, "--id", "ID", "--merge-map", map);
+  assert.equal(result.code, 0);
+  assert.doesNotMatch(result.out + result.err, /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/);
+  const parsed = csv.parse(fs.readFileSync(map, "utf8"));
+  assert.equal(parsed.rows.length, 2);
+  parsed.rows.forEach((row) => row.forEach((cell) => assert.doesNotMatch(cell, /^[=+\-@\t\r]/)));
+  const cleaned = dedupe("clean", file, "--id", "ID", "--out", path.join(dir, "clean.csv"), "--merge-map", map, "--force");
+  assert.equal(cleaned.code, 0);
+  assert.doesNotMatch(cleaned.out + cleaned.err, /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/);
+});
