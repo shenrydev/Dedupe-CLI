@@ -16,7 +16,7 @@ A CRM export is customer data. This tool is built so that data never leaves your
 
 ## How to check this yourself
 
-1. Read the source. It is ten small files: `bin/dedupe.js`, `lib/cli.js`, `lib/csv.js`, `lib/match.js`, `lib/health.js`, `lib/merge.js`, `lib/config.js`, `lib/keys.js`, `lib/report.js`, `lib/xlsx.js`.
+1. Read the source. It is eleven small files: `bin/dedupe.js`, `lib/cli.js`, `lib/csv.js`, `lib/match.js`, `lib/health.js`, `lib/merge.js`, `lib/config.js`, `lib/init.js`, `lib/keys.js`, `lib/report.js`, `lib/xlsx.js`.
 2. Search them for `require(`. The only modules loaded are Node's file system and path modules, the files above, and in one file, `lib/xlsx.js`, Node's built-in `zlib`. An .xlsx file is a zip of XML, and `zlib` is what unpacks it. It is used for one call that unpacks into memory with a size limit. It cannot open files or reach the network. A test fails if any other file loads it, or if that file loads anything else.
 3. Search them for `fs.`. Only `bin/dedupe.js` and `lib/cli.js` touch the file system, and `lib/cli.js` has exactly one call that writes.
 4. Open `package.json`. It lists no dependencies and no install scripts.

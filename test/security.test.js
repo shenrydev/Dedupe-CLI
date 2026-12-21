@@ -437,3 +437,87 @@ test("keep rules print no control characters and keep saved cells safe", (t) => 
     assert.doesNotMatch(bad.out + bad.err, clean, String(index));
   });
 });
+
+test("init writes only with --out, through the guarded writer, and never a file path", (t) => {
+  const config = require("../lib/config.js");
+  const dir = tempDir(t);
+  const input = path.join(dir, "accounts.csv");
+  fs.copyFileSync(sample, input);
+  const before = fs.readFileSync(input, "utf8");
+  const cwd = fs.readdirSync(process.cwd());
+
+  // Without --out nothing is written, whatever else is typed.
+  assert.equal(dedupe("init", input).code, 0);
+  assert.equal(dedupe("init", input, "--force", "--json", "--removed", path.join(dir, "removed.json")).code, 0);
+  assert.deepEqual(fs.readdirSync(dir), ["accounts.csv"]);
+  assert.deepEqual(fs.readdirSync(process.cwd()), cwd);
+
+  // Never over the file being read, also through a link and with --force. Never over the settings file in use.
+  const link = path.join(dir, "link.json");
+  fs.symlinkSync(input, link);
+  const onInput = dedupe("init", input, "--out", link, "--force");
+  assert.equal(onInput.code, 2);
+  assert.match(onInput.err, /is a file being read/);
+  assert.equal(fs.readFileSync(input, "utf8"), before);
+  const settings = path.join(dir, "settings.json");
+  assert.equal(dedupe("init", input, "--out", settings).code, 0);
+  if (process.platform !== "win32") assert.equal(fs.statSync(settings).mode & 0o777, 0o600);
+  const saved = fs.readFileSync(settings, "utf8");
+  assert.match(dedupe("init", input, "--config", settings, "--out", settings, "--force").err, /is a file being read/);
+  assert.match(dedupe("init", input, "--out", "-").err, /ends in \.json/);
+
+  // An existing file is not replaced without --force.
+  const again = dedupe("init", input, "--out", settings);
+  assert.equal(again.code, 2);
+  assert.match(again.err, /already exists\. Use --force/);
+  assert.equal(fs.readFileSync(settings, "utf8"), saved);
+  assert.equal(dedupe("init", input, "--out", settings, "--force").code, 0);
+
+  // The file holds only keys a settings file may hold, and none of them can name a file.
+  const parsed = config.parse(saved);
+  assert.equal(parsed.ok, true);
+  Object.keys(JSON.parse(saved)).forEach((key) => {
+    assert.ok(Object.hasOwn(config.KEYS, key), key);
+    assert.doesNotMatch(key, /out|removed|report|decisions|config|force|file|path|map/i, key);
+  });
+  // The settings are built by code that cannot open a file, and written by the one writer.
+  assert.doesNotMatch(read("lib/init.js"), /\bfs\b|node:fs|node:path|process\./);
+  assert.equal((read("lib/cli.js").match(/fs\.writeFileSync/g) || []).length, 1);
+});
+
+test("init prints no control characters, and a hostile header is only ever a column name", (t) => {
+  const esc = "\u001b";
+  const dir = tempDir(t);
+  const file = path.join(dir, `ho${esc}[31mstile.csv`);
+  fs.writeFileSync(
+    file,
+    [
+      `I${esc}[2JD,Na${esc}[31mme,Em\u202eail,__proto__,"../../etc/passwd",Crea${esc}]0;x\u0007ted,=cmd|calc`,
+      `1${esc}[1m,Acme\u009b31m,a@acme.example,p,q,soon${esc}[5m,x`,
+      "2,Acme,a@acme.example,r,s,later,y",
+      "3,Acme,a@acme.example,t,u,never,z",
+      "4,Acme,b@bolt.example,v,w,,",
+    ].join("\n"),
+  );
+  const control = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/;
+  const settings = path.join(dir, "settings.json");
+  // Headers like these are not guessed, so the columns are named by position.
+  const result = dedupe("init", file, "--name", "2", "--email", "3", "--date-column", "6", "--id", "1", "--out", settings);
+  assert.equal(result.code, 0);
+  assert.match(result.out, /Doubtful guesses\n/);
+  assert.match(result.out, /"name": "Na\\u001b\[31mme"/);
+  assert.doesNotMatch(result.out + result.err, control);
+  assert.doesNotMatch(dedupe("init", file, "--id", `no${esc}[31mpe`).err, control);
+  // Nothing was written but the one file that was named.
+  assert.deepEqual(fs.readdirSync(dir).sort(), [path.basename(file), "settings.json"].sort());
+  // The saved file is plain JSON whose values are headers. Read back, it has no effect beyond choosing columns.
+  const saved = JSON.parse(fs.readFileSync(settings, "utf8"));
+  assert.equal(Object.getPrototypeOf(saved), Object.prototype);
+  assert.equal({}.name, undefined);
+  assert.equal(saved.name, `Na${esc}[31mme`);
+  assert.equal(saved.id, `I${esc}[2JD`);
+  const back = dedupe("audit", file, "--config", settings, "--json");
+  assert.equal(back.code, 0);
+  assert.equal(JSON.parse(back.out).groups, 1);
+  assert.deepEqual(fs.readdirSync(dir).sort(), [path.basename(file), "settings.json"].sort());
+});
