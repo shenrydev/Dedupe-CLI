@@ -368,7 +368,7 @@ test("a merge map makes formula-like IDs safe and prints no control characters",
       `-2+3${esc}[31m,Bolt Inc,b@bolt.example`,
     ].join("\n"),
   );
-  const map = path.join(dir, `map${esc}[2J.csv`);
+  const map = path.join(dir, process.platform === "win32" ? "map.csv" : `map${esc}[2J.csv`);
   const result = dedupe("audit", file, "--id", "ID", "--merge-map", map);
   assert.equal(result.code, 0);
   assert.doesNotMatch(result.out + result.err, /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/);
@@ -489,7 +489,7 @@ test("init writes only with --out, through the guarded writer, and never a file 
 test("init prints no control characters, and a hostile header is only ever a column name", (t) => {
   const esc = "\u001b";
   const dir = tempDir(t);
-  const file = path.join(dir, `ho${esc}[31mstile.csv`);
+  const file = path.join(dir, process.platform === "win32" ? "hostile.csv" : `ho${esc}[31mstile.csv`);
   fs.writeFileSync(
     file,
     [

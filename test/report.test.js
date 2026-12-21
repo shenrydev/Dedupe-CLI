@@ -81,7 +81,7 @@ test("file content cannot inject markup into the HTML report", (t) => {
   assert.match(text, /Tom &amp; Jerry&#39;s &quot;Best&quot;/);
   assert.match(text, /&lt;img src=x onerror=alert\(1\)&gt;/);
   assert.match(text, /Owner &lt;script&gt;alert\(1\)&lt;\/script&gt;/);
-  assert.match(text, /hostile &lt;b&gt;&amp;\.csv/);
+  assert.match(text, process.platform === "win32" ? /hostile &amp;\.csv/ : /hostile &lt;b&gt;&amp;\.csv/);
   // Text that was already escaped in the file is escaped again, not trusted.
   assert.match(text, /&amp;lt; &amp;#60;/);
   // Outside the page's own style block there is no quote that could start an attribute.
