@@ -1,0 +1,33 @@
+{
+  "name": "crm-dedupe-cli",
+  "version": "0.1.0",
+  "description": "Find duplicate records in a CRM export from the command line. No dependencies, no network.",
+  "license": "MIT",
+  "author": "Sean Henry",
+  "bin": {
+    "dedupe": "bin/dedupe.js"
+  },
+  "files": [
+    "bin",
+    "lib",
+    "sample",
+    "SECURITY.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "keywords": [
+    "crm",
+    "dedupe",
+    "deduplication",
+    "csv",
+    "cli",
+    "data-quality",
+    "revops",
+    "salesforce",
+    "hubspot"
+  ]
+}
