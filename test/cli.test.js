@@ -182,3 +182,24 @@ test("option parsing and helpers", () => {
   assert.equal(findColumn(["A", "B"], "3"), -1);
   assert.equal(show("  plain  "), "plain");
 });
+
+test("an option that needs a value refuses another option in its place", (t) => {
+  const dir = tempDir(t);
+  const before = fs.readdirSync(dir);
+  const cwd = fs.readdirSync(process.cwd());
+  const forgotten = dedupe("clean", sample, "--out", "--force");
+  assert.equal(forgotten.code, 2);
+  assert.match(forgotten.err, /^--out needs a value, and --force is another option/);
+  assert.match(dedupe("audit", sample, "--limit", "--json").err, /--limit needs a value/);
+  assert.match(dedupe("audit", sample, "--out", "--report=x.md").err, /--out needs a value, and --report is another option/);
+  assert.match(dedupe("audit", sample, "--id", "-h").err, /--id needs a value/);
+  // Nothing was written, here or in the folder the tests run from.
+  assert.deepEqual(fs.readdirSync(dir), before);
+  assert.deepEqual(fs.readdirSync(process.cwd()), cwd);
+  assert.equal(fs.existsSync("--force"), false);
+  // The = form still takes any value, and a value that only looks like an option is fine.
+  assert.deepEqual(parseArgs(["--name=--force"]).options, { name: "--force" });
+  assert.deepEqual(parseArgs(["--name", "--not-an-option"]).options, { name: "--not-an-option" });
+  assert.deepEqual(parseArgs(["--name", "-"]).options, { name: "-" });
+  assert.throws(() => parseArgs(["--out", "--force"]), /needs a value/);
+});
