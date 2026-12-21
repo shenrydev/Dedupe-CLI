@@ -71,7 +71,7 @@ test("a settings file cannot name a file or turn on force, so it cannot cause a 
     assert.match(result.err, /cannot be set in a settings file/, key);
   });
   // Spellings the command line uses are not keys either.
-  ["--out", "Out", "excel", "json", "merge", "includePossible", "newOnly", "help"].forEach((key) => {
+  ["--out", "Out", "bom", "json", "merge", "includePossible", "newOnly", "help"].forEach((key) => {
     const result = config.parse(JSON.stringify({ [key]: target }));
     assert.equal(result.ok, false, key);
   });
@@ -143,4 +143,16 @@ test("the settings file cannot be the output", (t) => {
   assert.equal(result.code, 2);
   assert.match(result.err, /is a file being read/);
   assert.equal(fs.readFileSync(file, "utf8"), '{"limit":1}');
+});
+
+test("--bom starts a saved file with a byte order mark, and the earlier name still works", (t) => {
+  const dir = tempDir(t);
+  ["--bom", "--excel"].forEach((flag, index) => {
+    const out = path.join(dir, `clean-${index}.csv`);
+    assert.equal(dedupe("clean", sample, "--out", out, flag).code, 0);
+    assert.equal(fs.readFileSync(out, "utf8").charCodeAt(0), 0xfeff);
+  });
+  const plain = path.join(dir, "plain.csv");
+  assert.equal(dedupe("clean", sample, "--out", plain).code, 0);
+  assert.notEqual(fs.readFileSync(plain, "utf8").charCodeAt(0), 0xfeff);
 });

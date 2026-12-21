@@ -71,7 +71,7 @@ dedupe audit accounts.csv --out duplicate-groups.csv
 - `--out` saves every group as a CSV with a suggested action per row: "Keep" or "Merge into row 12". It also has a "Group key" column and an empty "Decision" column. See [Decisions](#decisions-mark-a-group-not-a-duplicate-once).
 - `--keep oldest` or `--keep newest` picks the record to keep by date instead of by how complete it is.
 - `--close-names` also links names that are one typed character apart, such as "Halcyon Freight" and "Halcyon Frieght".
-- `--email-domains` also links records whose emails share a company domain. Free mailboxes such as gmail.com are ignored.
+- `--email-domains` also links records whose emails share a company domain. Free mailboxes from public email providers are ignored.
 - `--by <column>` adds a breakdown by owner, source or any other column. See [Duplicates by owner or source](#duplicates-by-owner-or-source).
 - `--report <file>` saves a Markdown or HTML report. See [Reports](#reports).
 - `--merge-map <file>` saves the record IDs to merge, for every group. It needs `--id`. See [Merge map](#merge-map-record-ids-for-a-bulk-merge).
@@ -559,7 +559,7 @@ Run `dedupe --help` for every option.
 | `--report <file>` | audit, trend | Save a `.md` or `.html` report. |
 | `--json` | all | Print the result as JSON. |
 | `--limit <n>` | audit, check, trend | Groups or rows to print, and groups in a report. Default 10. |
-| `--excel` | audit, check, clean | Start saved CSV files with a byte order mark so accents open correctly in spreadsheet programs. |
+| `--bom` | audit, check, clean | Start saved CSV files with a byte order mark so accents open correctly in spreadsheet programs. The earlier name, `--excel`, still works. |
 | `--force` | audit, check, clean, init, trend | Allow an output to replace a file that exists. |
 | `--sheet <name or n>` | all | The sheet to read from an .xlsx file. |
 | `--config <file.json>` | all | Load a settings file. |
