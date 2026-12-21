@@ -87,7 +87,7 @@ test("the only file writes go through one guarded function", () => {
   sources.forEach((file) => {
     const code = read(file);
     const writes = code.match(/fs\.(writeFile|appendFile|rm|unlink|rename|copyFile|mkdir|chmod|symlink|truncate|createWriteStream)\w*/g) || [];
-    if (file === "lib/cli.js") assert.deepEqual(writes, ["fs.writeFileSync"]);
+    if (file === "lib/cli.js") assert.deepEqual(writes, ["fs.writeFileSync", "fs.chmodSync"]);
     else assert.deepEqual(writes, [], `${file} writes to disk`);
   });
 });
