@@ -373,3 +373,9 @@ test("guesses the date column from its header", () => {
   assert.equal(guessDateColumn(["Name", "Last Modified Date", "Created Date"]), 2);
   assert.equal(guessDateColumn(["Name", "Email"]), -1);
 });
+
+test("a column is not taken as the company name just because its header says name", () => {
+  const guess = guessColumns(["Email", "Lead Owner Name", "Campaign Name"]);
+  assert.equal(guess.name, -1);
+  assert.equal(guessColumns(["Email", "Business Name"]).name, 1);
+});
