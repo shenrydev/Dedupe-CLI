@@ -119,6 +119,16 @@ test("files with the same name are told apart by their path", (t) => {
   assert.match(result.out, /two[\\/]export\.csv row 2/);
 });
 
+test("files with the same name in long paths are still told apart", (t) => {
+  const dir = tempDir(t);
+  const deep = "a-folder-with-a-long-name/".repeat(4);
+  const a = write(dir, deep + "one/export.csv", "Name,Email\nAcme,a@acme.example\n");
+  const b = write(dir, deep + "two/export.csv", "Name,Email\nAcme Inc,a@acme.example\n");
+  const result = dedupe("audit", a, b);
+  assert.match(result.out, /…\S*one[\\/]export\.csv row 2/);
+  assert.match(result.out, /…\S*two[\\/]export\.csv row 2/);
+});
+
 test("one of several files can be standard input, and the same file twice is caught", () => {
   const out = [];
   const code = run(["audit", accounts, "-", "--json"], { out: (line) => out.push(line), err: () => {}, stdin: () => fs.readFileSync(contacts) });
