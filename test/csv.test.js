@@ -81,3 +81,12 @@ test("cells that a spreadsheet would run as a formula are neutralized", () => {
   assert.equal(safeCell("Acme"), "Acme");
   assert.equal(serialize([["=1+1"]]), "'=1+1");
 });
+
+test("signed numbers and phone numbers are saved as they were typed", () => {
+  for (const fine of ["+1 555 010 0199", "+44 20 7946 0000", "+1 (555) 010-0199", "-40", "-1,250.50", "+7"]) {
+    assert.equal(serialize([[fine]]), /[",]/.test(fine) ? '"' + fine + '"' : fine);
+  }
+  for (const bad of ["+1+1", "-2+3", "-A1", "+SUM(A1)", "-1-cmd|x", "+", "-"]) {
+    assert.equal(serialize([[bad]])[0], "'");
+  }
+});
