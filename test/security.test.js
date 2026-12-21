@@ -186,6 +186,29 @@ test("a settings file is read only when named, and can never name a file or turn
   });
 });
 
+test("a saved report holds no script, loads nothing, and escapes everything from the file", (t) => {
+  const dir = tempDir(t);
+  const file = path.join(dir, "hostile.csv");
+  fs.writeFileSync(
+    file,
+    'Name,Email,"<script>h()</script>"\n"<script>alert(1)</script>",a@acme.example,"<img src=x onerror=a()>"\n"\"\'><svg onload=a()>",A@acme.example,"<a href=javascript:a()>"\n',
+  );
+  const page = path.join(dir, "report.html");
+  const notes = path.join(dir, "report.md");
+  assert.equal(dedupe("audit", file, "--by", "3", "--report", page).code, 0);
+  assert.equal(dedupe("audit", file, "--by", "3", "--report", notes).code, 0);
+  const html = fs.readFileSync(page, "utf8");
+  assert.doesNotMatch(html, /<script|<img|<svg|<a\s|<link|<iframe|<object|<embed|<base|<form|@import|url\(/i);
+  // No tag in the page carries a link, a source or an event handler.
+  (html.match(/<[^>]*>/g) || []).forEach((tag) => assert.doesNotMatch(tag, /\s(src|href|action|on\w+)\s*=/i, tag));
+  assert.match(html, /default-src 'none'/);
+  assert.doesNotMatch(fs.readFileSync(notes, "utf8"), /[<>]/);
+  assert.equal(dedupe("audit", file, "--report", path.join(dir, "report.js")).code, 2);
+  // The report code itself contains no script tag and no link to load.
+  const code = read("lib/report.js");
+  assert.doesNotMatch(code, /<script|https?:\/\/|<link|<img/i);
+});
+
 test("the sample files use only reserved example domains and phone numbers", () => {
   const names = fs.readdirSync(path.join(root, "sample")).filter((name) => name.endsWith(".csv"));
   assert.ok(names.includes("accounts.csv") && names.includes("new-leads.csv"));
