@@ -1,0 +1,185 @@
+// Guards the promises in SECURITY.md so a later change cannot quietly break them.
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { run, show } = require("../lib/cli.js");
+const csv = require("../lib/csv.js");
+
+const root = path.join(__dirname, "..");
+const read = (name) => fs.readFileSync(path.join(root, name), "utf8");
+const sources = ["bin/dedupe.js"].concat(fs.readdirSync(path.join(root, "lib")).map((name) => "lib/" + name));
+const sample = path.join(root, "sample", "accounts.csv");
+
+function dedupe(...argv) {
+  const out = [];
+  const err = [];
+  const code = run(argv, { out: (line) => out.push(line), err: (line) => err.push(line) });
+  return { code, out: out.join("\n"), err: err.join("\n") };
+}
+
+function tempDir(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dedupe-sec-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+test("there are no dependencies and no install scripts", () => {
+  const pkg = JSON.parse(read("package.json"));
+  assert.equal(pkg.dependencies, undefined);
+  assert.equal(pkg.devDependencies, undefined);
+  assert.equal(pkg.optionalDependencies, undefined);
+  assert.deepEqual(Object.keys(pkg.scripts), ["test"]);
+  assert.equal(fs.existsSync(path.join(root, "package-lock.json")), false);
+});
+
+test("the code only loads the file system and path modules, and its own files", () => {
+  const allowed = new Set(["node:fs", "node:path"]);
+  sources.forEach((file) => {
+    const code = read(file);
+    for (const found of code.matchAll(/require\(\s*["']([^"']+)["']\s*\)/g)) {
+      const name = found[1];
+      assert.ok(allowed.has(name) || name.startsWith("./") || name.startsWith("../"), `${file} loads ${name}`);
+    }
+    assert.doesNotMatch(code, /require\(\s*[^"'\s]/, `${file} loads a module by a computed name`);
+    assert.doesNotMatch(code, /\bimport\s*\(/, `${file} uses dynamic import`);
+  });
+});
+
+test("the code cannot reach the network, run programs, or run text as code", () => {
+  const banned = [
+    /\bfetch\s*\(/,
+    /XMLHttpRequest|WebSocket/,
+    /node:(http|https|http2|net|tls|dgram|dns|child_process|worker_threads|vm|cluster)/,
+    /["'](http|https|http2|net|tls|dgram|dns|child_process|worker_threads|vm|cluster)["']/,
+    /\beval\s*\(/,
+    /new\s+Function\b/,
+    /process\.env/,
+    /process\.binding|process\.dlopen/,
+  ];
+  sources.forEach((file) => {
+    const code = read(file);
+    banned.forEach((pattern) => assert.doesNotMatch(code, pattern, `${file} matches ${pattern}`));
+  });
+});
+
+test("the only file writes go through one guarded function", () => {
+  sources.forEach((file) => {
+    const code = read(file);
+    const writes = code.match(/fs\.(writeFile|appendFile|rm|unlink|rename|copyFile|mkdir|chmod|symlink|truncate|createWriteStream)\w*/g) || [];
+    if (file === "lib/cli.js") assert.deepEqual(writes, ["fs.writeFileSync"]);
+    else assert.deepEqual(writes, [], `${file} writes to disk`);
+  });
+});
+
+test("an output file never replaces the input or an existing file by accident", (t) => {
+  const dir = tempDir(t);
+  const input = path.join(dir, "accounts.csv");
+  fs.copyFileSync(sample, input);
+  const before = fs.readFileSync(input, "utf8");
+
+  const onInput = dedupe("clean", input, "--out", input, "--force");
+  assert.equal(onInput.code, 2);
+  assert.match(onInput.err, /is a file being read/);
+  const link = path.join(dir, "link.csv");
+  fs.symlinkSync(input, link);
+  assert.equal(dedupe("clean", input, "--out", link, "--force").code, 2);
+  assert.equal(fs.readFileSync(input, "utf8"), before);
+
+  const existing = path.join(dir, "existing.csv");
+  fs.writeFileSync(existing, "keep me");
+  const blocked = dedupe("audit", input, "--out", existing);
+  assert.equal(blocked.code, 2);
+  assert.match(blocked.err, /already exists\. Use --force/);
+  assert.equal(fs.readFileSync(existing, "utf8"), "keep me");
+  assert.equal(dedupe("audit", input, "--out", existing, "--force").code, 0);
+});
+
+test("saved files can be read only by their owner", { skip: process.platform === "win32" }, (t) => {
+  const out = path.join(tempDir(t), "groups.csv");
+  dedupe("audit", sample, "--out", out);
+  assert.equal(fs.statSync(out).mode & 0o777, 0o600);
+});
+
+test("terminal control characters in a file are never printed", (t) => {
+  const esc = "\u001b";
+  const hostile = [
+    "Name,Email",
+    `Acme${esc}[2J${esc}[31m,a@acme.example`,
+    `Acme\u0007\u202e,A@acme.example`,
+    `Bolt${esc}]0;owned\u0007,b@bolt.example`,
+  ].join("\n");
+  const file = path.join(tempDir(t), "hostile.csv");
+  fs.writeFileSync(file, hostile);
+  ["audit", "health"].forEach((command) => {
+    const result = dedupe(command, file, "--limit", "50");
+    assert.equal(result.code, 0);
+    assert.doesNotMatch(result.out, /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/);
+  });
+  const badHeader = path.join(path.dirname(file), "header.csv");
+  fs.writeFileSync(badHeader, `Na${esc}[31mme,Email\nAcme,a@acme.example\nAcme,a@acme.example\n`);
+  const result = dedupe("audit", badHeader, "--email", `no${esc}[31mpe`);
+  assert.doesNotMatch(result.out + result.err, /\u001b/);
+  assert.equal(show(`a${esc}[31mb\u202ec`), "a [31mb c");
+});
+
+test("formula-like cells are made safe in every saved file", (t) => {
+  const dir = tempDir(t);
+  const file = path.join(dir, "formula.csv");
+  fs.writeFileSync(
+    file,
+    'Name,Email\n"=HYPERLINK(""http://evil.example"",""x"")",a@acme.example\n+cmd,A@acme.example\n@sum,b@bolt.example\n-1+1,c@cog.example\n',
+  );
+  const groups = path.join(dir, "groups.csv");
+  const cleaned = path.join(dir, "clean.csv");
+  dedupe("audit", file, "--out", groups);
+  dedupe("clean", file, "--out", cleaned);
+  [groups, cleaned].forEach((saved) => {
+    const parsed = csv.parse(fs.readFileSync(saved, "utf8"));
+    parsed.rows.forEach((row) => row.forEach((cell) => assert.doesNotMatch(cell, /^[=+\-@\t\r]/)));
+  });
+});
+
+test("files that are not text, or are too large to be a CRM export, are refused", (t) => {
+  const dir = tempDir(t);
+  const binary = path.join(dir, "binary.csv");
+  fs.writeFileSync(binary, Buffer.from([0x4e, 0x61, 0x6d, 0x65, 0x00, 0x01, 0x02, 0x0a, 0x41, 0x0a]));
+  assert.equal(dedupe("audit", binary).code, 2);
+  const huge = path.join(dir, "huge.csv");
+  const handle = fs.openSync(huge, "w");
+  fs.ftruncateSync(handle, 200 * 1024 * 1024 + 1);
+  fs.closeSync(handle);
+  const result = dedupe("audit", huge);
+  assert.equal(result.code, 2);
+  assert.match(result.err, /over 200 MB/);
+});
+
+test("option names cannot reach built-in object properties", () => {
+  ["--__proto__", "--constructor", "--toString", "--hasOwnProperty"].forEach((name) => {
+    const result = dedupe("audit", sample, name, "x");
+    assert.equal(result.code, 2);
+    assert.match(result.err, /Unknown option/);
+  });
+  assert.equal(dedupe("constructor", sample).code, 2);
+  assert.equal(dedupe("__proto__", sample).code, 2);
+});
+
+test("the sample files use only reserved example domains and phone numbers", () => {
+  ["sample/accounts.csv", "sample/new-leads.csv"].forEach((name) => {
+    const text = read(name);
+    (text.match(/[a-z0-9.-]+\.[a-z]{2,}/gi) || [])
+      .filter((value) => /\.[a-z]{2,}$/i.test(value) && !/\.csv$/i.test(value))
+      .forEach((domain) => assert.match(domain, /\.example$/i, domain));
+    (text.match(/555[-. ]?\d{3}[-. ]?\d{4}/g) || []).forEach((phone) =>
+      assert.match(phone.replace(/\D/g, ""), /^55501\d{5}$/, phone),
+    );
+  });
+});
+
+test("the test workflow is read only and pinned to a commit", () => {
+  const workflow = read(".github/workflows/test.yml");
+  assert.match(workflow, /permissions:\s*\n\s*contents: read/);
+  assert.match(workflow, /actions\/checkout@[0-9a-f]{40}/);
+  assert.match(workflow, /persist-credentials: false/);
+});
