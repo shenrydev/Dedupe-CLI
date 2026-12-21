@@ -1,0 +1,13 @@
+Contact ID,First Name,Last Name,Company,Email,Phone,Mailing Street,Mailing City,Mailing Zip,Owner,Lead Source
+C-2001,Dana,Whitlock,Harbor & Pine Logistics,billing@harborpine.example,555-010-0131,"400 Dockside Avenue, Suite 12",Tampa,33602,Priya Raman,Trade show
+C-2002,Marcus,Oyelaran,Northgate Dental Supply,marcus@northgatedental.example,555-010-0132,81 Alder Street,Denver,80203,Priya Raman,Webinar
+C-2003,Dana,Whitlock,Harbor and Pine Logistics Inc,dwhitlock@harborpine.example,,400 Dockside Ave Ste 12,Tampa,33602-1140,Tomas Lindqvist,Referral
+C-2004,Ines,Carvalho,Brightwell Analytics,ines@brightwell.example,555-010-0104,9 Kiln Road,Austin,78701,Tomas Lindqvist,Webinar
+C-2005,Jonah,Fairweather,Kestrel Yard Supply,jonah@kestrelyard.example,555-010-0171,220 Foundry Lane #5,Boise,83702,Priya Raman,List purchase
+C-2006,Marcus,Oyelaran,Northgate Dental Supply,MARCUS@northgatedental.example,(555) 010-0132,81 Alder St.,Denver,80203,Wen Zhao,Webinar
+C-2007,Lucia,Bergstrom,Mossbank Studio,lucia@mossbank.example,555-010-0172,15 Tannery Row,Portland,97205,Wen Zhao,Referral
+C-2008,Owen,Achterberg,Fernhollow Labs,sam@fernhollow.example,555-010-0138,220 Foundry Ln Unit 5,Boise,83702,Priya Raman,List purchase
+C-2009,Mirela,Sandoval,Tallow & Reed Coffee,mirela@tallowreed.example,555-010-0139,3 Granary Court,Seattle,98101,Wen Zhao,Trade show
+C-2010,Lucia,Bergstrom,Mossbank Studio,,555-010-0140,,Portland,,Priya Raman,List purchase
+C-2011,Pavel,Drummond,Pikes Ridge Outfitters,pavel@pikesridge.example,555-010-0141,77 Summit Pass,Colorado Springs,80903,Tomas Lindqvist,Trade show
+C-2012,N/A,Unknown,Vireo Health Partners,info@vireohealth.example,,n/a,Raleigh,,Wen Zhao,List purchase

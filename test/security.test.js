@@ -187,8 +187,10 @@ test("a settings file is read only when named, and can never name a file or turn
 });
 
 test("the sample files use only reserved example domains and phone numbers", () => {
-  ["sample/accounts.csv", "sample/new-leads.csv"].forEach((name) => {
-    const text = read(name);
+  const names = fs.readdirSync(path.join(root, "sample")).filter((name) => name.endsWith(".csv"));
+  assert.ok(names.includes("accounts.csv") && names.includes("new-leads.csv"));
+  names.forEach((name) => {
+    const text = read("sample/" + name);
     (text.match(/[a-z0-9.-]+\.[a-z]{2,}/gi) || [])
       .filter((value) => /\.[a-z]{2,}$/i.test(value) && !/\.csv$/i.test(value))
       .forEach((domain) => assert.match(domain, /\.example$/i, domain));
