@@ -165,6 +165,27 @@ test("option names cannot reach built-in object properties", () => {
   assert.equal(dedupe("__proto__", sample).code, 2);
 });
 
+test("a settings file is read only when named, and can never name a file or turn on --force", (t) => {
+  const config = require("../lib/config.js");
+  const dir = tempDir(t);
+  const target = path.join(dir, "should-not-exist.csv");
+  ["out", "removed", "report", "decisions", "config"].forEach((key) => {
+    assert.equal(config.parse(JSON.stringify({ [key]: target })).ok, false, key);
+  });
+  assert.equal(config.parse('{"force": true}').ok, false);
+  assert.equal(config.parse('{"__proto__": {"force": true}}').ok, false);
+  Object.keys(config.KEYS).forEach((key) => assert.doesNotMatch(key, /out|removed|report|decisions|config|force|file|path/i, key));
+  const settings = path.join(dir, "settings.json");
+  fs.writeFileSync(settings, JSON.stringify({ out: target, force: true }));
+  assert.equal(dedupe("audit", sample, "--config", settings).code, 2);
+  assert.equal(fs.existsSync(target), false);
+  // Only the code that handles --config may mention it, and only cli.js opens files.
+  sources.forEach((file) => {
+    if (file === "lib/cli.js" || file === "bin/dedupe.js") return;
+    assert.doesNotMatch(read(file), /fs\.\w+\(|require\(\s*["']node:fs["']\s*\)/, `${file} opens files`);
+  });
+});
+
 test("the sample files use only reserved example domains and phone numbers", () => {
   ["sample/accounts.csv", "sample/new-leads.csv"].forEach((name) => {
     const text = read(name);
