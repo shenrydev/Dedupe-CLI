@@ -378,3 +378,62 @@ test("a merge map makes formula-like IDs safe and prints no control characters",
   assert.equal(cleaned.code, 0);
   assert.doesNotMatch(cleaned.out + cleaned.err, /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/);
 });
+
+test("keep rules are read from fixed lists and cannot reach built-in object properties", (t) => {
+  const config = require("../lib/config.js");
+  const merge = require("../lib/merge.js");
+  const dir = tempDir(t);
+  const out = path.join(dir, "clean.csv");
+  // A rule name is looked up in a frozen list with Object.hasOwn.
+  assert.ok(Object.isFrozen(merge.PREFER_RULES));
+  assert.match(read("lib/merge.js"), /Object\.hasOwn\(PREFER_RULES, rule\)/);
+  ["__proto__", "constructor", "toString", "hasOwnProperty", "valueOf"].forEach((name) => {
+    assert.equal(merge.ruleNamed(name), "", name);
+    assert.equal(merge.parsePrefer(`Phone=${name}`).ok, false, name);
+    assert.equal(config.parse(JSON.stringify({ prefer: { Phone: name } })).ok, false, name);
+    // As a column name it is only text to look for among the headers.
+    const result = dedupe("clean", sample, "--out", out, "--merge", "--prefer", `${name}=longest`);
+    assert.equal(result.code, 2, name);
+    assert.match(result.err, /--prefer: no column called/);
+  });
+  const parsed = config.parse('{"prefer": {"__proto__": "longest", "constructor": "kept"}}');
+  assert.equal(parsed.ok, true);
+  assert.deepEqual(parsed.options.prefer, ["__proto__=longest", "constructor=kept"]);
+  assert.equal({}.longest, undefined);
+  assert.equal(Object.getPrototypeOf(parsed.options), null);
+  const settings = path.join(dir, "settings.json");
+  fs.writeFileSync(settings, '{"prefer": {"__proto__": "longest"}}');
+  assert.match(dedupe("clean", sample, "--out", out, "--merge", "--config", settings).err, /--prefer: no column called "__proto__"/);
+  // Keep rules cannot name a file, and a refused run writes nothing.
+  assert.equal(config.parse(JSON.stringify({ prefer: { out: out } })).ok, false);
+  assert.deepEqual(fs.readdirSync(dir), ["settings.json"]);
+  // The record ID column is never given a rule.
+  assert.equal(dedupe("clean", sample, "--out", out, "--merge", "--id", "1", "--prefer", "1=longest").code, 2);
+  assert.equal(fs.existsSync(out), false);
+});
+
+test("keep rules print no control characters and keep saved cells safe", (t) => {
+  const esc = "\u001b";
+  const dir = tempDir(t);
+  const file = path.join(dir, "hostile.csv");
+  fs.writeFileSync(
+    file,
+    [`Name,Email,No${esc}[31mte,Created`, "Acme,a@acme.example,x,2020-01-01", `Acme,a@acme.example,=cmd${esc}[2J|calc\u202e,2021-01-01`, "Acme,a@acme.example,+1+1,2022-01-01"].join("\n"),
+  );
+  const clean = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/;
+  const out = path.join(dir, "clean.csv");
+  const removed = path.join(dir, "removed.csv");
+  const result = dedupe("clean", file, "--out", out, "--removed", removed, "--merge", "--prefer", "3=longest");
+  assert.equal(result.code, 0);
+  assert.match(result.out, /Keep rules: No \[31mte longest/);
+  assert.doesNotMatch(result.out + result.err, clean);
+  [out, removed].forEach((saved) => {
+    csv.parse(fs.readFileSync(saved, "utf8")).rows.forEach((row) => row.forEach((cell) => assert.doesNotMatch(cell, /^[=+\-@\t\r]/)));
+  });
+  // Mistakes that name text from the command line are cleaned too.
+  [`Na${esc}[31mme=longest`, `3=lon${esc}[31mgest`, `${esc}[2J`, `3=longest`].forEach((entry, index) => {
+    const bad = dedupe("clean", file, "--out", path.join(dir, "x.csv"), "--merge", "--prefer", entry, "--prefer", "3=kept");
+    assert.equal(bad.code, 2, String(index));
+    assert.doesNotMatch(bad.out + bad.err, clean, String(index));
+  });
+});
