@@ -16,13 +16,18 @@ function readStdin(maxBytes) {
   if (process.stdin.isTTY) return null;
   const chunks = [];
   const chunk = Buffer.alloc(1024 * 1024);
+  const pause = new Int32Array(new SharedArrayBuffer(4));
   let total = 0;
   while (total <= maxBytes) {
     let read;
     try {
       read = fs.readSync(0, chunk, 0, chunk.length, null);
     } catch (error) {
-      if (error.code === "EAGAIN") continue;
+      if (error.code === "EAGAIN") {
+        // Nothing to read yet. Sleep for about 10 ms so the wait does not spin a processor.
+        Atomics.wait(pause, 0, 0, 10);
+        continue;
+      }
       if (error.code === "EOF") break;
       return null;
     }
