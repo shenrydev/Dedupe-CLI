@@ -4,7 +4,7 @@
 
 Find duplicate records in a CRM export from the command line.
 
-Point it at a CSV of accounts, contacts or leads. It tells you which records are the same company or person, which one to keep, and which rows of a new list you already have. It runs on your machine, has no dependencies, and sends nothing anywhere.
+Point it at a CSV or .xlsx file of accounts, contacts or leads. It tells you which records are the same company or person, which one to keep, and which rows of a new list you already have. It can merge the duplicates into a cleaned copy, compare this week's export with last week's, and write a report you can send to someone. It runs on your machine, has no dependencies, and sends nothing anywhere.
 
 It uses the same matching engine as the [CRM Dedupe Auditor](https://github.com/shenrydev/crm-dedupe-auditor), which does this in a browser. Use the browser tool for a one-off look. Use this when the file is large, when you want it in a script, or when you want a cleaned file out the other end.
 
@@ -45,16 +45,20 @@ Group 1. Strong match. 2 records
   row 4       merge  Harbor and Pine Logistics, Inc. | harborpine.example/contact | 555.010.0101
 ```
 
-The sample companies are made up.
+The sample companies and people are made up.
 
-## The four commands
+## The five commands
 
 | Command | What it does |
 |---|---|
-| `dedupe audit <file.csv>` | Reports duplicate groups, why each one matched, and which record to keep. |
-| `dedupe check <crm.csv> <new.csv>` | Checks a new list against your CRM file before you import it. |
-| `dedupe clean <file.csv> --out <cleaned.csv>` | Writes a copy with the duplicate rows removed. |
-| `dedupe health <file.csv>` | Shows how filled in and how clean each column is. |
+| `dedupe audit <file>` | Reports duplicate groups, why each one matched, and which record to keep. |
+| `dedupe audit <file> <file> ...` | Audits several files as one set, so a lead that matches an existing contact is caught. |
+| `dedupe check <crm> <new>` | Checks a new list against your CRM file before you import it. |
+| `dedupe clean <file> --out <cleaned.csv>` | Writes a copy with the duplicate rows removed, or merged with `--merge`. |
+| `dedupe health <file>` | Shows how filled in and how clean each column is. |
+| `dedupe trend <before> <now>` | Compares two exports of the same list: which groups are new, which were resolved. |
+
+A file can be CSV or .xlsx. Use `-` in place of a file to read standard input.
 
 ### audit
 
@@ -63,10 +67,41 @@ dedupe audit accounts.csv --out duplicate-groups.csv
 ```
 
 - Prints the first 10 groups. `--limit 50` prints more.
-- `--out` saves every group as a CSV with a suggested action per row: "Keep" or "Merge into row 12".
+- `--out` saves every group as a CSV with a suggested action per row: "Keep" or "Merge into row 12". It also has a "Group key" column and an empty "Decision" column. See [Decisions](#decisions-mark-a-group-not-a-duplicate-once).
 - `--keep oldest` or `--keep newest` picks the record to keep by date instead of by how complete it is.
 - `--close-names` also links names that are one typed character apart, such as "Halcyon Freight" and "Halcyon Frieght".
 - `--email-domains` also links records whose emails share a company domain. Free mailboxes such as gmail.com are ignored.
+- `--by <column>` adds a breakdown by owner, source or any other column. See [Duplicates by owner or source](#duplicates-by-owner-or-source).
+- `--report <file>` saves a Markdown or HTML report. See [Reports](#reports).
+
+### audit with several files
+
+```bash
+dedupe audit sample/accounts.csv sample/contacts.csv sample/new-leads.csv
+```
+
+```
+Files: 3
+  sample/accounts.csv (25 records)
+    Matching on: Account Name (name), Website (website), Billing Email (email), Phone (phone)
+  sample/contacts.csv (12 records)
+    Matching on: Email (email), Phone (phone), First Name (firstName), Last Name (lastName), Company (company), Mailing Street (address), Mailing City (city), Mailing Zip (postal)
+  sample/new-leads.csv (8 records)
+    Matching on: Company (name), Website (website), Work Email (email), Phone (phone)
+Records: 45
+The files are read as one list. In each group, "keep" marks the record that would stay if they were one file.
+
+Duplicate groups: 12 (9 strong, 3 to review)
+Records in a group: 33 (73.3% of all records)
+Extra records if every group were merged: 21
+```
+
+- All the files are audited as one set. Each group shows the file and row of every record, such as `contacts.csv row 8`.
+- Each file's columns are worked out on their own, so the files can have different headers.
+- An option that names a column, such as `--email "Work Email"`, applies to whichever files have that header. The other files keep their guessed columns. A header that is in none of the files is refused.
+- `--out` adds a "File" column, and holds the columns of every file.
+- When the files hold different kinds of record, read "merge" as "these are the same company or person". An account and a contact are not merged into each other.
+- Up to 20 files in one run. `clean` works on one file at a time.
 
 ### check
 
@@ -87,8 +122,32 @@ dedupe clean accounts.csv --out accounts-clean.csv --removed removed-rows.csv
 - Removes duplicate rows from strong groups and keeps one record per group.
 - Groups that need a person to look at them are left alone. `--include-possible` removes those too.
 - `--removed` saves the rows that were taken out, with the row each one was a duplicate of.
-- Rows are removed, not merged. A value that existed only on a removed row is not in the cleaned file. If you need those values, use `audit --out` and merge in your CRM.
+- Without `--merge`, rows are removed, not merged. A value that existed only on a removed row is not in the cleaned file.
+- The cleaned copy is always CSV, also when the input is .xlsx.
 - Your original file is never changed.
+
+### clean with --merge
+
+```bash
+dedupe clean sample/accounts.csv --out accounts-clean.csv --removed removed-rows.csv --merge --keep oldest --id "Account ID"
+```
+
+```
+File: sample/accounts.csv (25 records)
+Removed: 5 duplicate rows, keeping the oldest record in each group
+Kept: 20 records, saved to accounts-clean.csv
+Removed rows saved to removed-rows.csv
+Left alone: 2 groups that need review. Run "dedupe audit" to see them, or add --include-possible to remove those too.
+Filled: 5 empty cells on kept records, from the rows they replaced
+Conflicts: 1 cell where rows held different values. The kept record's value stayed. By column: Phone 1
+Each conflict is listed in the removed rows file.
+```
+
+- An empty cell on the kept record, or one that holds a filler such as N/A, takes the first real value from the rows it replaces.
+- Where rows hold different real values, the kept record's value stays and it is counted as a conflict. A conflict is counted once per cell of the kept record.
+- The same value typed two ways is not a conflict. "(555) 010-0101" and "555.010.0101" agree. So do "https://www.acme.example" and "acme.example/about".
+- With `--removed`, the removed rows file gains two columns: "Copied to kept row" lists the columns that row filled, and "Conflicts" lists each disagreement with both values.
+- Name your record ID column with `--id`. IDs always differ between duplicates, so they are left alone and not counted. The date column used by `--keep oldest` or `--keep newest` is left alone too.
 
 ### health
 
@@ -107,6 +166,162 @@ Billing Email    68.0%          8          0  none
 
 "Fillers" are values such as N/A, unknown or test that stand in for nothing.
 
+### trend
+
+```bash
+dedupe trend sample/accounts-last-week.csv sample/accounts.csv --id "Account ID"
+```
+
+```
+Before: sample/accounts-last-week.csv (23 records)
+  Matching on: Account Name (name), Website (website), Billing Email (email), Phone (phone)
+Now:    sample/accounts.csv (25 records)
+  Matching on: Account Name (name), Website (website), Billing Email (email), Phone (phone)
+
+                             Before        Now     Change
+Records                          23         25         +2
+Duplicate groups                  6          7         +1
+Strong matches                    5          5          0
+Groups that need review           1          2         +1
+Records in a group               12         14         +2
+Extra records                     6          7         +1
+
+New groups this time: 2
+Resolved since before: 1
+In both: 5
+```
+
+- Give it two exports of the same list, the earlier one first. It then lists the new groups with rows from the newer file, and the resolved groups with rows from the earlier file.
+- Groups are told apart by their group key. Name the record ID column with `--id` for the best result: a group then keeps its key when a record is edited or the rows move.
+- A group that gained or lost a record counts as one resolved group and one new group.
+- `--json` prints the result as JSON. `--report trend.md` or `--report trend.html` saves a report.
+- `--fail-on-duplicates` exits with code 1 only when there are new groups.
+- `--decisions` skips decided groups on both sides.
+
+## Decisions: mark a group "not a duplicate" once
+
+Two real companies can share a name. Mark the group once and later runs skip it.
+
+1. Save the groups, naming your record ID column:
+
+```bash
+dedupe audit accounts.csv --id "Account ID" --out groups.csv
+```
+
+2. Open `groups.csv`. On any row of a group that is fine, type `not a duplicate` in the "Decision" column. Save the file as CSV.
+
+3. Pass the file back:
+
+```bash
+dedupe audit accounts.csv --id "Account ID" --decisions groups.csv
+```
+
+```
+Duplicate groups: 6 (5 strong, 1 to review)
+Records in a group: 12 (48.0% of the file)
+Extra records if every group were merged: 6
+Skipped: 1 group marked "not a duplicate" in groups.csv
+```
+
+- `--decisions` works with `audit`, `clean` and `trend`. A decided group is left out of the report and is never removed by `clean`.
+- The "Group key" column is what ties a decision to a group. It is built from who the members are, not from where their rows sit, so it is the same next week.
+- With `--id`, a member is known by its record ID. Without it, a member is known by its cleaned matching values, so editing a record's name, email, phone or website changes the key.
+- If a group gains or loses a member, its key changes and the group shows up again. That is on purpose: a new record in the group is something a person should look at.
+- When you use `--decisions` and `--out` together, the saved file carries the old decisions forward. Each week's saved file can be the next week's decisions file.
+- A decision that says anything else is counted and ignored, and the report says how many.
+
+## Duplicates by owner or source
+
+```bash
+dedupe audit sample/contacts.csv --by Owner
+```
+
+```
+Duplicates by Owner
+  Value              Records  In a group   Share
+  Priya Raman              5           5  100.0%
+  Wen Zhao                 4           2   50.0%
+  Tomas Lindqvist          3           1   33.3%
+```
+
+- For each value of the column: how many records it has, how many of them sit in a duplicate group, and the share.
+- Sorted by the number of duplicates. The top 20 are printed, with a note of how many more there are.
+- `--json` holds every value. `--report` includes the top 20.
+
+## Reports
+
+```bash
+dedupe audit accounts.csv --by Owner --report audit.html
+```
+
+```bash
+dedupe trend last-week.csv this-week.csv --id "Account ID" --report trend.md
+```
+
+- The file name picks the format. `.md` is Markdown to paste into a ticket. `.html` is one self-contained page to send to a manager. Any other ending is refused.
+- A report has the summary numbers, the `--by` breakdown when you asked for one, and the first 10 groups. `--limit` changes how many.
+- The HTML page has a small built-in style sheet, no scripts, and loads nothing from anywhere. Everything that came from your file is escaped, so a cell cannot add markup to the page.
+- A report is written the same guarded way as every other output: never over a file being read, never over an existing file without `--force`, and readable only by your user account.
+
+## Address matching
+
+```bash
+dedupe audit contacts.csv --address "Mailing Street" --city "Mailing City" --postal "Mailing Zip"
+```
+
+- A street address is cleaned of letter case, punctuation and common short forms. "100 Main Street, Suite 200" and "100 main st. #200" are the same address. Suite, unit, apartment and # all mean the same part of a building.
+- The address is paired with the postal code when the record has one, otherwise with the city. "100 Main St" in two different cities is not a match.
+- A shared address alone only ever means "needs review", because many companies share a building. It counts as its own kind of signal, so the same name at the same address is a strong match.
+- A group that only holds together through a shared address is marked "needs review" as a whole, even when some of its records match strongly on something else.
+- These columns are guessed only when the header leaves no doubt, such as one "Street" or "Address" column. A file with both a billing and a shipping street is left for you to choose. The report says which columns were used. `--address none` turns it off.
+- An address line with no number in it is not used.
+
+## Settings file
+
+Save your choices once so the weekly run is one short command.
+
+```json
+{
+  "id": "Account ID",
+  "keep": "oldest",
+  "dateColumn": "Created Date",
+  "closeNames": true,
+  "by": "Owner",
+  "limit": 25
+}
+```
+
+```bash
+dedupe audit accounts.csv --config weekly.json
+```
+
+- A settings file is read only when you name it with `--config`. Nothing is picked up from the current folder.
+- Allowed keys: `name`, `website`, `email`, `phone`, `firstName`, `lastName`, `company`, `address`, `city`, `postal`, `dateColumn`, `id`, `by`, `closeNames`, `emailDomains`, `maxShared`, `maxRows`, `limit`, `keep`.
+- A column is a header in quotes or a position such as `3`. `closeNames` and `emailDomains` are `true` or `false`. `maxShared`, `maxRows` and `limit` are whole numbers.
+- A settings file cannot name a file to read or write, and cannot turn on `--force`. So it can never cause a write. `--out`, `--removed`, `--report` and `--decisions` have to be typed on the command line.
+- An unknown key or a value of the wrong kind is refused with a message that names it.
+- What you type on the command line wins over the file.
+- The limit is 64 KB.
+
+## Reading .xlsx files and standard input
+
+```bash
+dedupe audit sample/accounts.xlsx
+```
+
+```bash
+dedupe audit workbook.xlsx --sheet "Leads"
+```
+
+```bash
+cat export.csv | dedupe audit -
+```
+
+- An .xlsx file is read directly, with no extra software. The first sheet is read unless you name one with `--sheet`, by name or by position.
+- The first row that is not blank is the header row.
+- `-` in place of a file reads standard input, as CSV or .xlsx. It works for `audit`, `health`, `clean`, `trend` and either side of `check`, for one file per run.
+- Saved files are always CSV.
+
 ## How matching works
 
 Each record is reduced to a few cleaned-up signals. Records that share a signal are linked, and linked records form a group.
@@ -118,8 +333,9 @@ Each record is reduced to a few cleaned-up signals. Records that share a signal 
 | Email | Letter case and surrounding spaces |
 | Phone | Everything but the digits, and a leading country code 1 |
 | Person | First name, last name and company together, for contact and lead files |
+| Address | Letter case, punctuation, short forms such as St and Ave, and suite or unit wording. Paired with the postal code or the city. |
 
-A group is a **strong match** when records share an email, or agree on two different kinds of signal. A group that shares only one name, website or phone **needs review**, because two real companies can share a switchboard number or a parent company's website.
+A group is a **strong match** when records share an email, or agree on two different kinds of signal. A group that shares only one name, website, phone or address **needs review**, because two real companies can share a switchboard number, a parent company's website or a building.
 
 Values such as "N/A" and "unknown" are never treated as a match. A value shared by more than 25 records is treated as a default and ignored. Change that with `--max-shared`.
 
@@ -143,22 +359,64 @@ dedupe audit accounts.csv --json > report.json
 dedupe check accounts.csv import.csv --fail-on-duplicates
 ```
 
-- `--json` prints the full result as JSON on standard output.
-- `--fail-on-duplicates` exits with code 1 when duplicates are found, so a pipeline can stop an import.
+```bash
+dedupe trend last-week.csv this-week.csv --id "Account ID" --fail-on-duplicates
+```
+
+- `--json` prints the full result as JSON on standard output. Each group has its `key`.
+- `--fail-on-duplicates` exits with code 1 when duplicates are found, so a pipeline can stop an import. On `trend` it exits with code 1 only when there are new groups.
 - Exit codes: `0` done, `1` duplicates found with `--fail-on-duplicates`, `2` could not run.
 
 Run `dedupe --help` for every option.
 
+## Every option
+
+| Option | Commands | What it does |
+|---|---|---|
+| `--name`, `--website`, `--email`, `--phone <column>` | all | Column to match on, by header or position. `none` turns it off. |
+| `--first-name`, `--last-name`, `--company <column>` | all | Columns that match people in contact and lead files. |
+| `--address`, `--city`, `--postal <column>` | all | Street address, city and postal code columns. |
+| `--close-names` | audit, clean, trend | Also link names one typed character apart. |
+| `--email-domains` | audit, check, clean, trend | Also link records whose emails share a company domain. |
+| `--max-shared <n>` | all but health | Ignore a value shared by more than n records. Default 25. |
+| `--id <column>` | audit, clean, trend | The record ID column, for stable group keys. |
+| `--decisions <file>` | audit, clean, trend | Skip groups marked "not a duplicate" in a saved groups file. |
+| `--keep <rule>` | audit, clean, trend | `complete` (default), `oldest` or `newest`. |
+| `--date-column <column>` | audit, clean, trend | Date column for `oldest` and `newest`. |
+| `--by <column>` | audit | Breakdown of duplicates by the values of a column. |
+| `--out <file>` | audit, check, clean | Save the groups, the checked list, or the cleaned copy. |
+| `--removed <file>` | clean | Also save the rows that were removed. |
+| `--merge` | clean | Fill empty cells on the kept record from the rows it replaces. |
+| `--include-possible` | clean | Also remove rows from groups that need review. |
+| `--new-only` | check | With `--out`, save only the rows that are not in the CRM file. |
+| `--report <file>` | audit, trend | Save a `.md` or `.html` report. |
+| `--json` | all | Print the result as JSON. |
+| `--limit <n>` | audit, check, trend | Groups or rows to print, and groups in a report. Default 10. |
+| `--excel` | audit, check, clean | Start saved CSV files with a byte order mark so accents open correctly in spreadsheet programs. |
+| `--force` | audit, check, clean, trend | Allow an output to replace a file that exists. |
+| `--sheet <name or n>` | all | The sheet to read from an .xlsx file. |
+| `--config <file.json>` | all | Load a settings file. |
+| `--max-rows <n>` | all | Read at most n records per file. Default 1,000,000. |
+| `--fail-on-duplicates` | audit, check, trend | Exit with code 1 when duplicates, or new groups, are found. |
+
 ## Limits
 
-- Files up to 200 MB and 1,000,000 records. Raise the record limit with `--max-rows`. A 200,000 record file takes about 3 seconds.
-- CSV files only, comma, semicolon or tab separated. Export from your CRM as CSV.
+- Files up to 200 MB and 1,000,000 records each. Raise the record limit with `--max-rows`. A 200,000 record CSV file takes about 3 seconds. The same records as .xlsx take about 4 seconds.
+- CSV files, comma, semicolon or tab separated, and .xlsx files. Old .xls files and password protected workbooks are not read. Save them as .xlsx or CSV.
+- An .xlsx file may unpack to at most 400 MB and hold at most 50 million cells. Larger sheets are refused. Save those as CSV.
+- In an .xlsx file, dates are stored as day counts. They are read as those numbers, not as dates, and the number is what you see in a report. If you use `--keep oldest` or `--keep newest`, export as CSV so the dates are text.
+- In an .xlsx file, a formula cell gives the value that was saved with it. Formulas are not calculated. Cell styles and number formats are ignored.
+- Blank rows are skipped in both formats. Row numbers in a report count the rows that are not blank, so they match your file when it has no blank rows.
 - It reads exports. It does not connect to your CRM and cannot change it.
+- Saved files are CSV, Markdown or HTML. It does not write .xlsx.
+- `clean` works on one file. `--merge` fills empty cells and keeps the kept record's value where rows disagree. It does not combine two values into one.
+- Address matching knows common English short forms. It does not look addresses up or correct them, and it does not treat "First" and "1st" as the same.
+- A Markdown report escapes everything from your file, but some viewers turn a plain web address into a link by themselves.
 - Matching is exact on cleaned values, plus the optional close-spelling match on names. It does not use AI and does not guess.
 
 ## Security
 
-Your file stays on your machine. The program has no dependencies, never opens a network connection, never changes the file it reads, and will not replace an existing file unless you pass `--force`. Tests enforce each of these. See [SECURITY.md](SECURITY.md).
+Your file stays on your machine. The program has no dependencies, never opens a network connection, never changes the file it reads, and will not replace an existing file unless you pass `--force`. A settings file cannot make it write. An .xlsx file is unpacked in memory, within fixed size limits. Tests enforce each of these. See [SECURITY.md](SECURITY.md).
 
 ## Development
 
@@ -167,6 +425,22 @@ node --test
 ```
 
 There is no build step and nothing to install.
+
+## Publishing
+
+For the maintainer. The package is set up for npm but is not published by any script or workflow.
+
+```bash
+npm pack --dry-run
+```
+
+Check that the list holds only `bin`, `lib`, `sample`, `README.md`, `SECURITY.md`, `LICENSE` and `package.json`. Then:
+
+```bash
+npm publish --access public
+```
+
+This needs your own npm login (`npm login`). After that, `npx crm-dedupe-cli audit your-export.csv` works for anyone.
 
 ## License
 
