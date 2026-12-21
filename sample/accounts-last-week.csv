@@ -1,0 +1,24 @@
+Account ID,Account Name,Website,Phone,Billing Email,City,Created Date
+A-0998,Old Mill Bakery Inc.,www.oldmillbakery.example,,,Madison,2018-03-02
+A-1001,Harbor & Pine Logistics,https://www.harborpine.example,(555) 010-0101,billing@harborpine.example,Tampa,2020-06-12
+A-1002,Northgate Dental Supply,northgatedental.example,555-010-0102,ap@northgatedental.example,Denver,2021-11-23
+A-1003,"Harbor and Pine Logistics, Inc.",harborpine.example/contact,555.010.0101,,Tampa,2022-04-06
+A-1004,Brightwell Analytics,www.brightwell.example,555-010-0104,finance@brightwell.example,Austin,2023-09-17
+A-1005,Copperline Roofing LLC,copperline.example,555-010-0105,office@copperline.example,Boise,2024-02-28
+A-1006,Quill & Ledger Accounting,quillledger.example,555-010-0106,hello@quillledger.example,Portland,2019-07-11
+A-1007,BRIGHTWELL ANALYTICS CORP,http://brightwell.example/about,,Finance@Brightwell.example,Austin,2020-12-22
+A-1008,Summit Row Coffee Co.,summitrow.example,555-010-0108,orders@summitrow.example,Seattle,2021-05-05
+A-1009,Tidewater Marine Parts,tidewatermarine.example,555-010-0109,parts@tidewatermarine.example,Norfolk,2022-10-16
+A-1010,Copperline Roofing,,+1 555 010 0105,,Boise,2023-03-27
+A-1011,Lanternfish Media,lanternfish.example,555-010-0111,team@lanternfish.example,Chicago,2024-08-10
+A-1012,Old Mill Bakery,oldmillbakery.example,555-010-0112,hi@oldmillbakery.example,Madison,2019-01-21
+A-1014,Redfern Property Group,redfern.example,555-010-0114,leasing@redfern.example,Phoenix,2021-11-15
+A-1015,Quill and Ledger Accounting,www.quillledger.example,555-010-0199,,Portland,2022-04-26
+A-1016,Vireo Health Partners,vireohealth.example,555-010-0116,info@vireohealth.example,Raleigh,2023-09-09
+A-1017,Tidewater Marine,,555-010-0170,,Virginia Beach,2024-02-20
+A-1018,Halcyon Freight,halcyonfreight.example,555-010-0118,dispatch@halcyonfreight.example,Memphis,2019-07-03
+A-1020,Pikes Ridge Outfitters,pikesridge.example,555-010-0120,shop@pikesridge.example,Colorado Springs,2021-05-25
+A-1021,Redfern Property Group,redfern-homes.example,555-010-0121,sales@redfern-homes.example,Tucson,2022-10-08
+A-1022,Marlowe Street Print,marlowestreet.example,555-010-0122,jobs@marlowestreet.example,Columbus,2023-03-19
+A-1023,N/A,,000-000-0000,,,2024-08-02
+A-1024,Unknown,n/a,,,,2019-01-13
