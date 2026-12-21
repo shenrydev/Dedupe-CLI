@@ -34,6 +34,22 @@ test("there are no dependencies and no install scripts", () => {
   assert.equal(fs.existsSync(path.join(root, "package-lock.json")), false);
 });
 
+test("the published package holds only the program, the samples and the documents", () => {
+  const pkg = JSON.parse(read("package.json"));
+  assert.deepEqual(pkg.files, ["bin", "lib", "sample", "SECURITY.md"]);
+  assert.deepEqual(pkg.bin, { dedupe: "bin/dedupe.js" });
+  assert.equal(pkg.engines.node, ">=20");
+  assert.match(pkg.repository.url, /^git\+https:\/\/github\.com\//);
+  assert.equal(pkg.main, undefined);
+  assert.equal(pkg.publishConfig, undefined);
+  ["preinstall", "install", "postinstall", "prepare", "prepublish", "prepublishOnly", "prepack", "postpack"].forEach((name) =>
+    assert.equal(pkg.scripts[name], undefined, name),
+  );
+  // Every file in lib is one the security document lists.
+  const security = read("SECURITY.md");
+  sources.forEach((file) => assert.ok(security.includes("`" + file + "`"), `SECURITY.md does not list ${file}`));
+});
+
 test("the code only loads the file system and path modules, zlib for .xlsx, and its own files", () => {
   const allowed = new Set(["node:fs", "node:path"]);
   sources.forEach((file) => {
@@ -125,6 +141,38 @@ test("terminal control characters in a file are never printed", (t) => {
   const result = dedupe("audit", badHeader, "--email", `no${esc}[31mpe`);
   assert.doesNotMatch(result.out + result.err, /\u001b/);
   assert.equal(show(`a${esc}[31mb\u202ec`), "a [31mb c");
+});
+
+test("the newer commands and options never print terminal control characters either", (t) => {
+  const esc = "\u001b";
+  const dir = tempDir(t);
+  const text = [
+    `Na${esc}[31mme,Email,Ow${esc}[2Jner,Street,Zip`,
+    `Acme${esc}[2J${esc}[31m,a@acme.example,Eve${esc}]0;owned\u0007,1 Main${esc}[5m St,33912`,
+    `Acme\u0007\u202e,A@acme.example,Eve\u2066,1 Main Street${esc}[0m,33912`,
+    `Bolt${esc}[1m,b@bolt.example,Mal\u009b31m,,`,
+  ].join("\n");
+  const first = path.join(dir, `one${esc}[31m.csv`);
+  const second = path.join(dir, "two.csv");
+  fs.writeFileSync(first, text);
+  fs.writeFileSync(second, text.replace("Bolt", "Cog"));
+  const settings = path.join(dir, "settings.json");
+  fs.writeFileSync(settings, JSON.stringify({ [`bad${esc}[31mkey`]: 1 }));
+  const runs = [
+    ["audit", first, second, "--by", "3", "--limit", "50"],
+    ["audit", first, "--by", "3", "--address", "4", "--postal", "5"],
+    ["trend", first, second, "--limit", "50"],
+    ["clean", first, "--out", path.join(dir, "clean.csv"), "--merge"],
+    ["audit", first, "--config", settings],
+    ["audit", first, "--id", `no${esc}[31mpe`],
+    ["audit", first, "--sheet", `no${esc}[31mpe`, "--decisions", second],
+  ];
+  runs.forEach((argv, index) => {
+    const result = dedupe(...argv);
+    // The first four run to the end. The rest stop on a mistake that names text from the command line or a file.
+    assert.equal(result.code, index < 4 ? 0 : 2, String(index));
+    assert.doesNotMatch(result.out + result.err, /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/, String(index));
+  });
 });
 
 test("formula-like cells are made safe in every saved file", (t) => {

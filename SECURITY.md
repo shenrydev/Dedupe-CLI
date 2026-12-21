@@ -7,17 +7,20 @@ A CRM export is customer data. This tool is built so that data never leaves your
 - It reads the files you name on the command line, and nothing else.
 - It never opens a network connection. There is no telemetry, no update check, and no login.
 - It never changes a file it reads.
-- It writes a file only when you pass `--out` or `--removed`, and only to the path you give.
+- It writes a file only when you pass `--out`, `--removed` or `--report`, and only to the path you give.
 - It will not replace a file that already exists unless you pass `--force`.
 - Saved files are created so that only your user account can read them.
-- Nothing is kept between runs. There is no cache and no config file.
+- Nothing is kept between runs. There is no cache.
+- A settings file is read only when you name it with `--config`. Nothing is picked up from the current folder. A settings file can choose columns and matching rules. It cannot name a file to read or write and cannot turn on `--force`, so it can never cause a write.
+- An .xlsx file is unpacked in memory. Nothing inside it is ever written to disk.
 
 ## How to check this yourself
 
-1. Read the source. It is five small files: `bin/dedupe.js`, `lib/cli.js`, `lib/csv.js`, `lib/match.js`, `lib/health.js`.
+1. Read the source. It is ten small files: `bin/dedupe.js`, `lib/cli.js`, `lib/csv.js`, `lib/match.js`, `lib/health.js`, `lib/merge.js`, `lib/config.js`, `lib/keys.js`, `lib/report.js`, `lib/xlsx.js`.
 2. Search them for `require(`. The only modules loaded are Node's file system and path modules, the files above, and in one file, `lib/xlsx.js`, Node's built-in `zlib`. An .xlsx file is a zip of XML, and `zlib` is what unpacks it. It is used for one call that unpacks into memory with a size limit. It cannot open files or reach the network. A test fails if any other file loads it, or if that file loads anything else.
-3. Open `package.json`. It lists no dependencies and no install scripts.
-4. Turn off your internet connection and run it. It works the same.
+3. Search them for `fs.`. Only `bin/dedupe.js` and `lib/cli.js` touch the file system, and `lib/cli.js` has exactly one call that writes.
+4. Open `package.json`. It lists no dependencies and no install scripts.
+5. Turn off your internet connection and run it. It works the same.
 
 ## What it defends against
 
@@ -26,30 +29,41 @@ A CRM export is customer data. This tool is built so that data never leaves your
 | Your records being sent somewhere | The code loads no network module and has no code that makes a request. A test fails if one is added. |
 | A compromised dependency | There are none, and no lock file to tamper with. |
 | A script that runs when you install | The package has no install scripts. |
-| A cell that takes over your terminal | Text from a file is never printed raw. Control characters, escape sequences and text-direction overrides are replaced with spaces before anything is shown. |
-| A cell that contains a spreadsheet formula | In every saved file, a cell that starts with `=`, `+`, `-`, `@`, tab, or return gets a leading `'`, so a spreadsheet shows it as text and does not run it. |
-| Overwriting your data by mistake | The output can never be a file being read, including through a link to it. An existing file is not replaced without `--force`. |
+| A cell that takes over your terminal | Text from a file is never printed raw. Control characters, escape sequences and text-direction overrides are replaced with spaces before anything is shown. This covers every command, including the `--by` breakdown and `trend`. |
+| A cell that contains a spreadsheet formula | In every saved CSV file, a cell that starts with `=`, `+`, `-`, `@`, tab, or return gets a leading `'`, so a spreadsheet shows it as text and does not run it. |
+| A cell that injects markup into a report | Every value in an HTML report is escaped, so a cell holding `<script>` shows as text. The page has no scripts, loads nothing from anywhere, and carries a content security policy that blocks both even if something slipped through. In a Markdown report, pipes, backticks, brackets, angle brackets and emphasis marks are escaped, so a cell cannot break a table or add markup. |
+| Overwriting your data by mistake | An output can never be a file being read, including through a link to it. That covers every input: the data files, the settings file and the decisions file. An existing file is not replaced without `--force`. Two outputs cannot share a name. Every output is checked before the first one is written, and all writes go through one function. |
+| A settings file that writes somewhere | A settings file may only hold a fixed list of matching and printing choices. File names and `--force` are refused, as is any unknown key or wrong kind of value. It is read only when named and is limited to 64 KB. |
+| Odd option or key names reaching program internals | Options are checked against a fixed list. Settings file keys are checked against a fixed list too, so a key such as `__proto__` is refused and has no effect. |
 | Running text as code | The code has no `eval`, builds no functions from text, and starts no other programs. |
-| A huge or broken file | Files over 200 MB are refused. Reading stops at 1,000,000 records unless you raise the limit. Files that are not text are refused. |
-| Odd option names reaching program internals | Options are checked against a fixed list. Anything else is refused. |
-| Other people on a shared machine reading the results | Saved files are readable by your user account only. |
+| A huge or broken file | Files over 200 MB are refused, and so is standard input past 200 MB. Reading stops at 1,000,000 records unless you raise the limit. Files that are not text are refused. |
+| An .xlsx file built to exhaust memory (a zip bomb) | The reader unpacks only the few parts it needs, in memory, and refuses a workbook that unpacks to more than 400 MB in total, whatever sizes the file claims. More than 2,000 entries, or more than 50 million cells, is refused. |
+| An .xlsx file built to write or read outside itself | Names inside the zip are only compared as text. They are never used as paths, so `../` leads nowhere, and no entry is ever written to disk. |
+| An .xlsx file with XML tricks | Any part with a document type or entity declaration is refused. Only the five standard XML entities and numbered characters are decoded, so nothing can expand, and nothing outside the file can be pulled in. |
+| An .xlsx file in a form the reader does not fully check | zip64 files, split archives, encrypted files and unknown compression methods are refused with a message. Formulas are not calculated and macros are never touched. |
+| Other people on a shared machine reading the results | Saved files, reports included, are readable by your user account only. |
 
-Tests in `test/security.test.js` check these on every change, so a later edit cannot quietly remove one.
+Tests in `test/security.test.js` check these on every change, so a later edit cannot quietly remove one. The tests for each feature add more, including hostile .xlsx files built in memory.
 
 ## Limits you should know
 
 - `npx github:shenrydev/dedupe-cli` runs whatever is in this repository at that moment. If that matters to you, clone the repository, read it, and run your own copy. You can also pin a commit: `npx github:shenrydev/dedupe-cli#<commit>`.
-- The saved files contain your records. Treat them like the original export.
+- The saved files contain your records. Treat them like the original export. That includes reports and the decisions file.
 - `--json` output is meant for programs. If you print it to a terminal, file contents inside it are escaped by the JSON format, not by this tool's terminal cleaning.
 - The leading `'` added to formula-like cells is visible in some spreadsheet apps. Remove it before importing the file anywhere that would keep it.
 - On Windows, the "only your user account can read saved files" protection depends on the folder's own permissions.
-- The tool matches on cleaned values. A group marked "strong match" is still a suggestion. Look before you delete.
+- The tool matches on cleaned values. A group marked "strong match" is still a suggestion. Look before you delete. `clean --merge` keeps the kept record's value where rows disagree, so read the conflicts in the removed rows file.
+- A Markdown report is plain text with everything from your file escaped. Some viewers still turn a bare web address into a link. The HTML report does not.
+- A group key is a short label that tells groups apart. It is not a secret and not a security feature. With `--id` it is built from record IDs. Without it, it is built from cleaned values.
+- The .xlsx reader is small on purpose. It reads cell values and ignores everything else in the workbook. A file it is not sure about is refused, not guessed at. If a workbook is refused, save the sheet as CSV.
+- A hostile file can still make the program use a lot of memory within the limits above, or make it stop with an error. It cannot make it write, send, or run anything.
 
 ## Supply chain
 
 - Zero dependencies and zero build step. What is in the repo is what runs.
 - The test workflow pins its one GitHub Action to a commit and has read-only permissions.
 - Dependabot keeps that pinned action current.
+- The npm package holds only `bin`, `lib`, `sample`, the README, this file and the license. Nothing publishes it automatically.
 
 ## Reporting a problem
 
