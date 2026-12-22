@@ -522,3 +522,99 @@ test("init prints no control characters, and a hostile header is only ever a col
   assert.equal(JSON.parse(back.out).groups, 1);
   assert.deepEqual(fs.readdirSync(dir).sort(), [path.basename(file), "settings.json"].sort());
 });
+
+test("apply writes only through the guarded writer, never over a file it reads", (t) => {
+  const dir = tempDir(t);
+  const input = path.join(dir, "accounts.csv");
+  fs.copyFileSync(sample, input);
+  const reviewed = path.join(dir, "reviewed.csv");
+  assert.equal(dedupe("audit", input, "--id", "1", "--out", reviewed).code, 0);
+  // Mark every group merge.
+  const saved = csv.parse(fs.readFileSync(reviewed, "utf8"));
+  const decision = saved.headers.indexOf("Decision");
+  saved.rows.forEach((row) => (row[decision] = "merge"));
+  fs.writeFileSync(reviewed, csv.serialize([saved.headers].concat(saved.rows)));
+  const before = [fs.readFileSync(input, "utf8"), fs.readFileSync(reviewed, "utf8")];
+  const out = path.join(dir, "clean.csv");
+  const base = ["apply", input, "--decisions", reviewed, "--id", "1"];
+
+  // No output can be the export or the decisions file, also with --force and through a link.
+  const link = path.join(dir, "link.csv");
+  fs.symlinkSync(reviewed, link);
+  [input, reviewed, link].forEach((target) => {
+    [["--out", target], ["--out", out, "--removed", target], ["--out", out, "--merge-map", target]].forEach((outputs) => {
+      const result = dedupe(...base, ...outputs, "--force");
+      assert.equal(result.code, 2);
+      assert.match(result.err, /is a file being read/);
+    });
+  });
+  assert.match(dedupe(...base, "--out", out, "--removed", out).err, /named for two outputs/);
+  assert.match(dedupe(...base, "--out", "-").err, /An output needs a file name/);
+  assert.deepEqual([fs.readFileSync(input, "utf8"), fs.readFileSync(reviewed, "utf8")], before);
+
+  // An existing file is not replaced without --force, and nothing else is written first.
+  const removed = path.join(dir, "removed.csv");
+  fs.writeFileSync(removed, "keep me");
+  const blocked = dedupe(...base, "--out", out, "--removed", removed);
+  assert.equal(blocked.code, 2);
+  assert.match(blocked.err, /removed\.csv already exists\. Use --force/);
+  assert.equal(fs.readFileSync(removed, "utf8"), "keep me");
+  assert.equal(fs.existsSync(out), false);
+
+  const map = path.join(dir, "map.csv");
+  assert.equal(dedupe(...base, "--out", out, "--removed", removed, "--merge-map", map, "--force").code, 0);
+  if (process.platform !== "win32") {
+    [out, removed, map].forEach((file) => assert.equal(fs.statSync(file).mode & 0o777, 0o600, file));
+  }
+  assert.deepEqual([fs.readFileSync(input, "utf8"), fs.readFileSync(reviewed, "utf8")], before);
+  assert.deepEqual(fs.readdirSync(dir).sort(), ["accounts.csv", "clean.csv", "link.csv", "map.csv", "removed.csv", "reviewed.csv"]);
+  // A settings file still cannot name the decisions file or an output.
+  const config = require("../lib/config.js");
+  ["decisions", "out", "removed", "mergeMap"].forEach((key) => assert.equal(config.parse(JSON.stringify({ [key]: out })).ok, false, key));
+});
+
+test("apply prints no control characters and keeps saved cells safe", (t) => {
+  const esc = "\u001b";
+  const dir = tempDir(t);
+  const control = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/;
+  // Windows refuses control characters in a file name, so the names are plain there.
+  const plain = process.platform === "win32";
+  const file = path.join(dir, plain ? "hostile.csv" : `ho${esc}[31mstile.csv`);
+  fs.writeFileSync(
+    file,
+    [
+      `ID,Na${esc}[31mme,Email,No${esc}[2Jte`,
+      `=1+1,Acme${esc}[2J,a@acme.example,=cmd|calc`,
+      `+cmd,Acme\u202e Inc,a@acme.example,@sum${esc}[5m`,
+      "@x,Bolt,b@bolt.example,-1+1",
+      `-2+3${esc}[31m,Bolt Inc,b@bolt.example,`,
+    ].join("\n"),
+  );
+  const groups = path.join(dir, "groups.csv");
+  assert.equal(dedupe("audit", file, "--id", "1", "--out", groups).code, 0);
+  const saved = csv.parse(fs.readFileSync(groups, "utf8"));
+  const decision = saved.headers.indexOf("Decision");
+  saved.rows.forEach((row, index) => (row[decision] = index < 2 ? "merge" : `no${esc}[31m\u202epe`));
+  const reviewed = path.join(dir, plain ? "reviewed.csv" : `revie${esc}]0;x\u0007wed.csv`);
+  fs.writeFileSync(reviewed, csv.serialize([saved.headers].concat(saved.rows)));
+  const out = path.join(dir, plain ? "clean.csv" : `cle${esc}[2Jan.csv`);
+  const removed = path.join(dir, "removed.csv");
+  const map = path.join(dir, "map.csv");
+  const result = dedupe("apply", file, "--decisions", reviewed, "--id", "1", "--out", out, "--removed", removed, "--merge-map", map, "--merge", "--prefer", "4=longest");
+  assert.equal(result.code, 0);
+  assert.match(result.out, /Merged: 1 group marked "merge"/);
+  assert.match(result.out, /2 decisions were not understood/);
+  assert.doesNotMatch(result.out + result.err, control);
+  [out, removed, map].forEach((name) => {
+    csv.parse(fs.readFileSync(name, "utf8")).rows.forEach((row) => row.forEach((cell) => assert.doesNotMatch(cell, /^[=+\-@\t\r]/, name)));
+  });
+  // The refusals name the files, and are cleaned too.
+  const other = path.join(dir, "other.csv");
+  fs.writeFileSync(other, `Group key,Decision\ng-${esc}[31mnope,merge\n`);
+  const refused = dedupe("apply", file, "--decisions", other, "--out", path.join(dir, "x.csv"));
+  assert.equal(refused.code, 2);
+  assert.match(refused.err, /0 matched, 1 did not/);
+  assert.doesNotMatch(refused.out + refused.err, control);
+  assert.doesNotMatch(dedupe("apply", file, "--decisions", file, "--out", path.join(dir, "x.csv")).err, control);
+  assert.equal(fs.existsSync(path.join(dir, "x.csv")), false);
+});

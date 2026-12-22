@@ -163,7 +163,7 @@ test("--merge-map is refused without --id, and says why", (t) => {
   assert.match(dedupe("audit", sample, "--merge-map", map, "--id", "Nope").err, /--id: no column called "Nope"/);
   // It works on one list, and only on audit and clean.
   assert.match(dedupe("audit", sample, contacts, "--merge-map", map, "--id", "1").err, /--merge-map works on one file at a time/);
-  assert.match(dedupe("trend", sample, sample, "--merge-map", map, "--id", "1").err, /--merge-map does not work with "trend"\. It works with: audit, clean\./);
+  assert.match(dedupe("trend", sample, sample, "--merge-map", map, "--id", "1").err, /--merge-map does not work with "trend"\. It works with: audit, clean, apply\./);
   assert.match(dedupe("check", sample, sample, "--merge-map", map).err, /--merge-map does not work with "check"/);
   assert.match(dedupe("audit", sample, "--id", "1", "--merge-map").err, /--merge-map needs a value/);
   assert.deepEqual(fs.readdirSync(dir), []);

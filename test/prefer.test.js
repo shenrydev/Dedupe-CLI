@@ -279,7 +279,7 @@ test("--prefer refuses an unknown rule or column with the list of what is allowe
   });
   // It needs --merge, and it only works with clean.
   assert.match(dedupe("clean", sample, "--out", out, "--prefer", "Phone=longest").err, /--prefer needs --merge/);
-  assert.match(dedupe("audit", sample, "--prefer", "Phone=longest").err, /--prefer does not work with "audit"\. It works with: clean\./);
+  assert.match(dedupe("audit", sample, "--prefer", "Phone=longest").err, /--prefer does not work with "audit"\. It works with: clean, apply\./);
   // Newest and oldest need a date column.
   const undated = write(dir, "undated.csv", "Name,Email,City\nAcme,a@acme.example,Tampa\nAcme,a@acme.example,Denver\n");
   assert.match(dedupe("clean", undated, "--out", out, "--merge", "--prefer", "City=newest").err, /--prefer City=newest needs a date column\. Name it with --date-column\./);
