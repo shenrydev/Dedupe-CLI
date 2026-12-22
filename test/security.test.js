@@ -30,19 +30,22 @@ test("there are no dependencies and no install scripts", () => {
   assert.equal(pkg.dependencies, undefined);
   assert.equal(pkg.devDependencies, undefined);
   assert.equal(pkg.optionalDependencies, undefined);
-  assert.deepEqual(Object.keys(pkg.scripts), ["test"]);
+  // The tests, and the same tests again before the maintainer publishes.
+  // npm runs neither when the package is installed.
+  assert.deepEqual(pkg.scripts, { test: "node --test", prepublishOnly: "node --test" });
   assert.equal(fs.existsSync(path.join(root, "package-lock.json")), false);
 });
 
 test("the published package holds only the program, the samples and the documents", () => {
   const pkg = JSON.parse(read("package.json"));
-  assert.deepEqual(pkg.files, ["bin", "lib", "sample", "SECURITY.md"]);
+  assert.deepEqual(pkg.files, ["bin", "lib", "sample", "SECURITY.md", "CHANGELOG.md"]);
   assert.deepEqual(pkg.bin, { dedupe: "bin/dedupe.js" });
   assert.equal(pkg.engines.node, ">=20");
   assert.match(pkg.repository.url, /^git\+https:\/\/github\.com\//);
   assert.equal(pkg.main, undefined);
   assert.equal(pkg.publishConfig, undefined);
-  ["preinstall", "install", "postinstall", "prepare", "prepublish", "prepublishOnly", "prepack", "postpack"].forEach((name) =>
+  // No script that npm would run on install, or when packing.
+  ["preinstall", "install", "postinstall", "prepare", "prepublish", "prepack", "postpack", "preuninstall", "uninstall", "postuninstall"].forEach((name) =>
     assert.equal(pkg.scripts[name], undefined, name),
   );
   // Every file in lib is one the security document lists.

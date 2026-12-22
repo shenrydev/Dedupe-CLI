@@ -1,6 +1,6 @@
 {
   "name": "crm-dedupe-cli",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Find duplicate records in a CRM export from the command line. Reads CSV and .xlsx. No dependencies, no network.",
   "license": "MIT",
   "author": "Sean Henry",
@@ -19,13 +19,15 @@
     "bin",
     "lib",
     "sample",
-    "SECURITY.md"
+    "SECURITY.md",
+    "CHANGELOG.md"
   ],
   "engines": {
     "node": ">=20"
   },
   "scripts": {
-    "test": "node --test"
+    "test": "node --test",
+    "prepublishOnly": "node --test"
   },
   "keywords": [
     "crm",

@@ -1,0 +1,65 @@
+# Changelog
+
+What changed in each version of Dedupe CLI, newest first. Written from the commit history.
+
+## 0.4.0 (2026-12-22)
+
+Added
+
+- `dedupe apply <file> --decisions <reviewed.csv> --out <clean.csv>` writes the cleaned file from a reviewed groups file in one step. Groups marked "merge" are merged. Groups marked "not a duplicate" and groups with no decision are left alone and counted. It takes `--keep`, `--merge`, `--prefer`, `--id`, `--removed` and `--merge-map`, as `clean` does.
+- `apply` refuses to write when no group key in the decisions file belongs to a group in the export, and says how many keys matched and how many did not.
+- An output can no longer be a hard link to a file being read. This covers `--out`, `--removed`, `--merge-map`, `--report` and the settings file from `init`.
+- A test that the npm package holds exactly the intended files, and a `prepublishOnly` script that runs the tests before a publish.
+- This change log.
+
+Changed
+
+- `--excel` is now `--bom`. The old name still works.
+- "Merge" and "Undecided" in a Decision column are understood. With `audit`, `clean` and `trend` they no longer count as "not understood".
+- `clean` no longer prints the "rows were removed, not merged" note when it removed no rows.
+- In an audit of several files, a long file path keeps its end in group lines, so files with the same name stay distinct.
+- The tests run on macOS and Windows as well as Linux, and saved files have the same line endings on every system.
+- The package keywords no longer name other products.
+
+## 0.3.0 (2026-12-21)
+
+Added
+
+- `--merge-map` on `clean` and `audit` saves winner and loser record IDs for a bulk merge in a CRM.
+- `--prefer <column>=<rule>` chooses one column's value across a merged group: `kept`, `longest`, `newest`, `oldest`, `most-common` or `filled-first`.
+- `dedupe init` shows the columns that would be guessed and which look doubtful, and can save them as a settings file.
+
+Changed
+
+- The name column is no longer guessed from any header that only contains "name".
+- Signed numbers and phone numbers are left as typed in saved files. Other cells that start like a formula still get a leading `'`.
+- An option that needs a value refuses another option in its place, so `--out --force` stops with a message.
+- A file replaced with `--force` is reset to owner-only permissions.
+- Reading standard input waits 10 ms between retries when nothing is there yet.
+
+## 0.2.0 (2026-12-21)
+
+Added
+
+- Reading CSV from standard input, with `-` in place of a file.
+- `clean --merge` fills empty cells on the kept record from the rows it replaces, and reports conflicts.
+- A settings file loaded with `--config`. It can set matching choices and never a file path.
+- Group keys and a decisions file, so a group marked "not a duplicate" is skipped on later runs.
+- Street address matching with `--address`, `--city` and `--postal`, and a contacts sample file.
+- `--by` on `audit`, for a breakdown of duplicates by owner, source or any column.
+- Auditing several files as one set, so duplicates across accounts, contacts and leads are caught.
+- `--report` on `audit`, for a Markdown or self-contained HTML report with all file content escaped.
+- `dedupe trend` compares two exports and shows new and resolved duplicate groups.
+- Reading .xlsx files with a small in-memory reader that refuses oversized, zip64, encrypted and DOCTYPE files.
+
+Changed
+
+- The package is set up for npm, with only the program, the samples and the documents in it.
+
+## 0.1.0 (2026-12-21)
+
+Added
+
+- The matching engine, CSV reader and column health check from the CRM Dedupe Auditor.
+- The `dedupe` command with `audit`, `check`, `clean` and `health`.
+- Security tests, a test workflow, and the README and security document.
