@@ -379,3 +379,67 @@ test("a column is not taken as the company name just because its header says nam
   assert.equal(guess.name, -1);
   assert.equal(guessColumns(["Email", "Business Name"]).name, 1);
 });
+
+// ---- Fixes from the code review ----
+
+test("a chain of single shared values is not a strong match", () => {
+  const engine = require("../lib/match.js");
+  // Two records share a name, and one of them shares a switchboard number with a third company.
+  const chain = engine.findDuplicates(
+    [
+      { name: "Acme", phone: "555-010-0101" },
+      { name: "Acme", phone: "555-010-0199" },
+      { name: "Globex", phone: "555-010-0199" },
+    ],
+    {},
+  );
+  assert.equal(chain.groups.length, 1);
+  assert.equal(chain.groups[0].confidence, "review");
+  // An email tie to one record and a phone tie to another is still a chain.
+  const mixed = engine.findDuplicates(
+    [
+      { name: "Bolt", email: "a@bolt.example" },
+      { name: "Bolt Works", email: "a@bolt.example", phone: "555-010-0150" },
+      { name: "Cog", phone: "555-010-0150" },
+    ],
+    {},
+  );
+  assert.equal(mixed.groups[0].members.length, 3);
+  assert.equal(mixed.groups[0].confidence, "review");
+  // One pair that agrees on two kinds of value is strong, and so is a shared email.
+  const pair = engine.findDuplicates([{ name: "Acme", phone: "555-010-0101" }, { name: "Acme", phone: "555-010-0101" }], {});
+  assert.equal(pair.groups[0].confidence, "strong");
+  const email = engine.findDuplicates([{ name: "A", email: "x@acme.example" }, { name: "B", email: "X@acme.example" }], {});
+  assert.equal(email.groups[0].confidence, "strong");
+  // Three records that each agree with the next on two kinds are strong all the way through.
+  const through = engine.findDuplicates(
+    [
+      { name: "Acme", phone: "555-010-0101", website: "" },
+      { name: "Acme", phone: "555-010-0101", website: "acme.example" },
+      { name: "Acme", phone: "", website: "acme.example" },
+    ],
+    {},
+  );
+  assert.equal(through.groups[0].confidence, "strong");
+});
+
+test("names in other scripts are compared on their own letters, not on a legal ending", () => {
+  const engine = require("../lib/match.js");
+  assert.notEqual(engine.normalizeName("\u6771\u4eac\u96fb\u529b Co"), engine.normalizeName("\u5927\u962a\u30ac\u30b9 Co"));
+  assert.equal(engine.normalizeName("\u6771\u4eac\u96fb\u529b Co"), engine.normalizeName("\u6771\u4eac\u96fb\u529b"));
+  assert.notEqual(engine.normalizeName("\u0420\u043e\u043c\u0430\u0448\u043a\u0430 LLC"), engine.normalizeName("\u041b\u044e\u0442\u0438\u043a LLC"));
+  const found = engine.findDuplicates(
+    [
+      { name: "\u6771\u4eac\u96fb\u529b Co" },
+      { name: "\u5927\u962a\u30ac\u30b9 Co" },
+      { name: "\u0420\u043e\u043c\u0430\u0448\u043a\u0430 LLC" },
+      { name: "\u041b\u044e\u0442\u0438\u043a LLC" },
+      { name: "\u6771\u4eac\u96fb\u529b" },
+    ],
+    {},
+  );
+  assert.equal(found.groups.length, 1);
+  assert.deepEqual(found.groups[0].members, [0, 4]);
+  // Accents still fold, as before.
+  assert.equal(engine.normalizeName("Caf\u00e9 M\u00fcller GmbH"), "cafe muller");
+});

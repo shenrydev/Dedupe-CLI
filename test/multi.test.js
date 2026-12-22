@@ -39,7 +39,7 @@ test("audit reads several files as one set and says where each record came from"
   assert.match(result.out, /contacts\.csv \(12 records\)\n    Matching on: Email \(email\)/);
   assert.match(result.out, /new-leads\.csv \(8 records\)\n    Matching on: Company \(name\)/);
   assert.match(result.out, /Records: 45/);
-  assert.match(result.out, /Duplicate groups: 12 \(9 strong, 3 to review\)/);
+  assert.match(result.out, /Duplicate groups: 12 \(5 strong, 7 to review\)/);
   assert.match(result.out, /Records in a group: 33 \(73\.3% of all records\)/);
   // A lead that matches an existing contact is caught, and each line names its file.
   assert.match(result.out, /contacts\.csv row 8\s+keep\s+lucia@mossbank\.example/);
@@ -80,7 +80,8 @@ test("multi-file --out adds a File column and holds the columns of every file", 
   const lead = saved.rows.find((row) => row[4] === "new-leads.csv" && row[5] === "6");
   assert.equal(lead[saved.headers.indexOf("Company")], "Mossbank Studio");
   assert.equal(lead[saved.headers.indexOf("Account Name")], "");
-  assert.equal(lead[3], "Merge into contacts.csv row 8");
+  // The lead and the contact share one phone number and nothing else, so the group needs review.
+  assert.equal(lead[3], "Review first: Merge into contacts.csv row 8");
 });
 
 test("a named column applies to whichever files have that header", (t) => {
