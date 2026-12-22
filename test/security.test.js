@@ -621,3 +621,27 @@ test("apply prints no control characters and keeps saved cells safe", (t) => {
   assert.doesNotMatch(dedupe("apply", file, "--decisions", file, "--out", path.join(dir, "x.csv")).err, control);
   assert.equal(fs.existsSync(path.join(dir, "x.csv")), false);
 });
+
+// ---- Guard against the pattern used by malicious agent skills and packages ----
+
+test("no bundled packages, no encoded blobs and no code built from text", () => {
+  const { execFileSync } = require("node:child_process");
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const top = path.join(__dirname, "..");
+  const tracked = execFileSync("git", ["ls-files"], { cwd: top, encoding: "utf8" }).split("\n").filter(Boolean);
+  // A payload hidden in a bundled dependency folder is the common trick. There is no such folder here.
+  assert.deepEqual(tracked.filter((file) => /(^|\/)node_modules\//.test(file)), []);
+  assert.deepEqual(tracked.filter((file) => /\.(mjs|cjs|exe|dll|bin|sh|ps1|bat|cmd|wasm)$/i.test(file)), []);
+  const manifest = JSON.parse(fs.readFileSync(path.join(top, "package.json"), "utf8"));
+  ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies", "bundledDependencies", "bundleDependencies"].forEach((key) => assert.equal(manifest[key], undefined, key));
+  ["preinstall", "install", "postinstall", "prepare"].forEach((key) => assert.equal((manifest.scripts || {})[key], undefined, key));
+  tracked
+    .filter((file) => /\.(js|json|md|yml|yaml)$/.test(file) && !file.startsWith("test/"))
+    .forEach((file) => {
+      const text = fs.readFileSync(path.join(top, file), "utf8");
+      assert.doesNotMatch(text, /runInThisContext|runInNewContext|node:vm|require\(["']vm["']\)|new Function|\beval\(/, file);
+      assert.doesNotMatch(text, /[A-Za-z0-9+\/]{200,}={0,2}/, file + " holds a long encoded string");
+      assert.doesNotMatch(text, /Action-Required/i, file);
+    });
+});
