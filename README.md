@@ -4,19 +4,31 @@
 
 Find duplicate records in a CRM export from the command line.
 
-Point it at a CSV or .xlsx file of accounts, contacts or leads. It tells you which records are the same company or person, which one to keep, and which rows of a new list you already have. It can merge the duplicates into a cleaned copy, save a merge map of record IDs for a bulk merge in your CRM, compare this week's export with last week's, and write a report you can send to someone. It runs on your machine, has no dependencies, and sends nothing anywhere.
+Point it at a CSV or .xlsx file of accounts, contacts or leads. It tells you which records are the same company or person, which one to keep, and which rows of a new list you already have. It can merge the duplicates into a cleaned copy, apply the decisions you made in a review, save a merge map of record IDs for a bulk merge in your CRM, compare this week's export with last week's, and write a report you can send to someone. It runs on your machine, has no dependencies, and sends nothing anywhere.
 
 It uses the same matching engine as the [CRM Dedupe Auditor](https://github.com/shenrydev/crm-dedupe-auditor), which does this in a browser. Use the browser tool for a one-off look. Use this when the file is large, when you want it in a script, or when you want a cleaned file out the other end.
 
-## Try it
+## Install
 
-You need [Node.js](https://nodejs.org) 20 or newer. Nothing else.
+You need [Node.js](https://nodejs.org) 20 or newer. Nothing else. There is nothing to install: `npx` fetches the tool and runs it.
+
+Today, straight from this repository:
 
 ```bash
 npx github:shenrydev/dedupe-cli audit your-export.csv
 ```
 
-Or keep a copy, which also gives you the sample files:
+Once published to npm, under the package name `crm-dedupe-cli`. This does not work yet:
+
+```bash
+npx crm-dedupe-cli audit your-export.csv
+```
+
+Either way the command inside the package is `dedupe`, which is the name the examples below use. From a copy of the repository it is `node bin/dedupe.js`.
+
+## Try it
+
+Keep a copy, which also gives you the sample files:
 
 ```bash
 git clone https://github.com/shenrydev/dedupe-cli.git
@@ -55,6 +67,7 @@ The sample companies and people are made up.
 | `dedupe audit <file> <file> ...` | Audits several files as one set, so a lead that matches an existing contact is caught. |
 | `dedupe check <crm> <new>` | Checks a new list against your CRM file before you import it. |
 | `dedupe clean <file> --out <cleaned.csv>` | Writes a copy with the duplicate rows removed, or merged with `--merge`. |
+| `dedupe apply <file> --decisions <reviewed.csv> --out <cleaned.csv>` | Writes the cleaned copy from a groups file you reviewed. Only the groups you marked "merge" are merged. |
 | `dedupe health <file>` | Shows how filled in and how clean each column is. |
 | `dedupe init <file>` | Shows the columns it would guess and which look doubtful, and can save them as a settings file. |
 | `dedupe trend <before> <now>` | Compares two exports of the same list: which groups are new, which were resolved. |
@@ -152,6 +165,78 @@ Each conflict is listed in the removed rows file.
 - With `--removed`, the removed rows file gains two columns: "Copied to kept row" lists the columns that row filled, and "Conflicts" lists each disagreement with both values.
 - Name your record ID column with `--id`. IDs always differ between duplicates, so they are left alone and not counted. The date column used by `--keep oldest` or `--keep newest` is left alone too.
 - To choose a column's value by a rule, and not from the kept record, see [Keep rules per column](#keep-rules-per-column).
+
+### apply
+
+`clean` decides for you: strong matches go, the rest stay. `apply` does what you decided. Save the groups, mark them, and pass the file back.
+
+1. Save the groups, naming your record ID column:
+
+```bash
+dedupe audit sample/accounts.csv --id "Account ID" --out groups.csv
+```
+
+2. Open `groups.csv`. In the "Decision" column, type `merge` on any row of a group to merge it, or `not a duplicate` to keep its records apart. Leave it empty if you have not decided. Save the file as CSV. For this example, groups 1, 2, 3 and 6 are marked `merge`, group 7 is marked `not a duplicate`, and groups 4 and 5 are left empty.
+
+3. Write the cleaned file:
+
+```bash
+dedupe apply sample/accounts.csv --decisions groups.csv --out accounts-clean.csv --id "Account ID"
+```
+
+```
+File: sample/accounts.csv (25 records)
+Decisions: groups.csv (7 group keys: 7 matched a group in the file, 0 did not)
+Merged: 4 groups marked "merge"
+Removed: 4 duplicate rows, keeping the most complete record in each group
+Kept: 21 records, saved to accounts-clean.csv
+Left alone: 1 group marked "not a duplicate"
+Left alone: 2 undecided groups. Type "merge" or "not a duplicate" in the Decision column to settle them.
+Rows were removed, not merged. Values that existed only on a removed row are not in the cleaned file. Add --merge to keep them.
+```
+
+- A group marked `merge` is acted on whether it was a strong match or one that needed review. Group 6 in the example needed review. You looked, so it is merged.
+- A group marked `not a duplicate` is left alone. So is a group with no decision, and a group the decisions file does not mention. Each kind is counted.
+- When rows of one group disagree, `not a duplicate` wins and the group is left alone.
+- A decision that is anything else is counted as not understood and decides nothing.
+- A decision reaches a group through its group key, and nothing is guessed. If no key in the decisions file belongs to a group in the export, nothing is written:
+
+```bash
+dedupe apply sample/accounts.csv --decisions groups.csv --out accounts-clean.csv
+```
+
+```
+None of the 7 group keys in groups.csv belong to a group in sample/accounts.csv: 0 matched, 7 did not. Nothing was written. A group key comes from the records in the group, from --id and from the matching options. Use the export the decisions were made on, with the same --id and matching options.
+```
+
+- That run left out `--id`, so its keys were built from cleaned values and not from record IDs. Use the same `--id` and matching options as when you saved the groups.
+- When at least one key matches, the run goes ahead and prints how many did not. A key that does not match is for a group that is gone or has changed, and its decision is not used.
+- `--merge`, `--prefer`, `--keep`, `--removed` and `--merge-map` work as they do with `clean`:
+
+```bash
+dedupe apply sample/accounts.csv --decisions groups.csv --out accounts-clean.csv --removed removed-rows.csv --merge-map merge-map.csv --merge --id "Account ID" --force
+```
+
+```
+File: sample/accounts.csv (25 records)
+Decisions: groups.csv (7 group keys: 7 matched a group in the file, 0 did not)
+Merged: 4 groups marked "merge"
+Removed: 4 duplicate rows, keeping the most complete record in each group
+Kept: 21 records, saved to accounts-clean.csv
+Removed rows saved to removed-rows.csv
+Merge map: 4 rows saved to merge-map.csv, one for each record to merge into the one that was kept
+Left alone: 1 group marked "not a duplicate"
+Left alone: 2 undecided groups. Type "merge" or "not a duplicate" in the Decision column to settle them.
+Filled: 0 empty cells on kept records, from the rows they replaced
+Conflicts: 5 cells where rows held different values. The kept record's value stayed. By column: Created Date 4, Account Name 1
+Each conflict is listed in the removed rows file.
+```
+
+- With every strong group marked `merge` and nothing else decided, `apply` writes the same files as `clean`.
+- The record kept in each group is the one `--keep` picks, as with `clean`. Use the same `--keep` rule as when you saved the groups. If the kept record is on another row than the decisions file shows, the run says in how many groups.
+- A decisions file saved with "Download decisions" in the [CRM Dedupe Auditor](https://github.com/shenrydev/crm-dedupe-auditor) works too, when the same columns and record ID column were chosen there.
+- `--include-possible` is refused. Which groups to act on is what the decisions file says.
+- The decisions file is read, never changed, and can never be an output.
 
 ### health
 
@@ -303,6 +388,7 @@ A-1008,A-1013,g-e8259a9764d940ad,Strong match,9,14
 - One row per record that would be merged away. "Winner ID" is the record that stays. "Loser ID" is the record to merge into it. A group of three records gives two rows with the same winner.
 - It needs `--id <column>`. A bulk merge is done by record ID, so without an ID column the map is refused.
 - With `clean`, the map holds the groups that `clean` acted on: strong matches, plus groups that need review when you add `--include-possible`. It always agrees with the cleaned copy.
+- With `apply`, the map holds the groups you marked `merge`.
 - With `audit`, the map holds every group, and the "Match" column says "Strong match" or "Needs review":
 
 ```bash
@@ -323,7 +409,7 @@ Saved the merge map to merge-map.csv: 7 rows, one for each record that would be 
 
 ## Keep rules per column
 
-`--keep` picks one whole record. `--prefer` chooses the value for one column across the whole group. It works with `clean --merge`.
+`--keep` picks one whole record. `--prefer` chooses the value for one column across the whole group. It works with `clean --merge` and `apply --merge`.
 
 ```bash
 dedupe clean sample/accounts.csv --out accounts-clean.csv --removed removed-rows.csv --merge --keep oldest --id "Account ID" --prefer "Account Name=longest" --prefer "Phone=newest"
@@ -386,11 +472,12 @@ Skipped: 1 group marked "not a duplicate" in groups.csv
 ```
 
 - `--decisions` works with `audit`, `clean` and `trend`. A decided group is left out of the report and is never removed by `clean`.
+- `merge` in the "Decision" column is for [apply](#apply), which merges only the groups marked that way. `audit`, `clean` and `trend` read it and skip nothing for it.
 - The "Group key" column is what ties a decision to a group. It is built from who the members are, not from where their rows sit, so it is the same next week.
 - With `--id`, a member is known by its record ID. Without it, a member is known by its cleaned matching values, so editing a record's name, email, phone or website changes the key.
 - If a group gains or loses a member, its key changes and the group shows up again. That is on purpose: a new record in the group is something a person should look at.
 - When you use `--decisions` and `--out` together, the saved file carries the old decisions forward. Each week's saved file can be the next week's decisions file.
-- A decision that says anything else is counted and ignored, and the report says how many.
+- A decision that is not `not a duplicate`, `merge` or `undecided` is counted and ignored, and the report says how many.
 
 ## Duplicates by owner or source
 
@@ -423,7 +510,7 @@ dedupe trend last-week.csv this-week.csv --id "Account ID" --report trend.md
 - The file name picks the format. `.md` is Markdown to paste into a ticket. `.html` is one self-contained page to send to a manager. Any other ending is refused.
 - A report has the summary numbers, the `--by` breakdown when you asked for one, and the first 10 groups. `--limit` changes how many.
 - The HTML page has a small built-in style sheet, no scripts, and loads nothing from anywhere. Everything that came from your file is escaped, so a cell cannot add markup to the page.
-- A report is written the same guarded way as every other output: never over a file being read, never over an existing file without `--force`, and readable only by your user account.
+- A report is written the same guarded way as every other output: never over a file being read, also through a symbolic link or a hard link to it, never over an existing file without `--force`, and readable only by your user account.
 
 ## Address matching
 
@@ -484,7 +571,7 @@ cat export.csv | dedupe audit -
 
 - An .xlsx file is read directly, with no extra software. The first sheet is read unless you name one with `--sheet`, by name or by position.
 - The first row that is not blank is the header row.
-- `-` in place of a file reads standard input, as CSV or .xlsx. It works for `audit`, `health`, `init`, `clean`, `trend` and either side of `check`, for one file per run.
+- `-` in place of a file reads standard input, as CSV or .xlsx. It works for `audit`, `health`, `init`, `clean`, `apply`, `trend` and either side of `check`, for one file per run.
 - Saved files are always CSV.
 
 ## How matching works
@@ -541,26 +628,26 @@ Run `dedupe --help` for every option.
 | `--name`, `--website`, `--email`, `--phone <column>` | all | Column to match on, by header or position. `none` turns it off. |
 | `--first-name`, `--last-name`, `--company <column>` | all | Columns that match people in contact and lead files. |
 | `--address`, `--city`, `--postal <column>` | all | Street address, city and postal code columns. |
-| `--close-names` | audit, clean, trend | Also link names one typed character apart. |
-| `--email-domains` | audit, check, clean, trend | Also link records whose emails share a company domain. |
+| `--close-names` | audit, clean, apply, trend | Also link names one typed character apart. |
+| `--email-domains` | audit, check, clean, apply, trend | Also link records whose emails share a company domain. |
 | `--max-shared <n>` | all but health | Ignore a value shared by more than n records. Default 25. |
-| `--id <column>` | audit, clean, trend, init | The record ID column, for stable group keys and for the merge map. |
-| `--decisions <file>` | audit, clean, trend | Skip groups marked "not a duplicate" in a saved groups file. |
-| `--keep <rule>` | audit, clean, trend | `complete` (default), `oldest` or `newest`. |
-| `--date-column <column>` | audit, clean, trend, init | Date column for `oldest` and `newest`. |
-| `--prefer <column>=<rule>` | clean | With `--merge`, choose one column's value by a rule: `kept`, `longest`, `newest`, `oldest`, `most-common` or `filled-first`. Once per column. |
+| `--id <column>` | audit, clean, apply, trend, init | The record ID column, for stable group keys and for the merge map. |
+| `--decisions <file>` | audit, clean, trend, apply | Skip groups marked "not a duplicate" in a saved groups file. With `apply`: the reviewed file whose groups marked "merge" are merged. |
+| `--keep <rule>` | audit, clean, apply, trend | `complete` (default), `oldest` or `newest`. |
+| `--date-column <column>` | audit, clean, apply, trend, init | Date column for `oldest` and `newest`. |
+| `--prefer <column>=<rule>` | clean, apply | With `--merge`, choose one column's value by a rule: `kept`, `longest`, `newest`, `oldest`, `most-common` or `filled-first`. Once per column. |
 | `--by <column>` | audit | Breakdown of duplicates by the values of a column. |
-| `--out <file>` | audit, check, clean, init | Save the groups, the checked list, the cleaned copy, or the settings file. |
-| `--removed <file>` | clean | Also save the rows that were removed. |
-| `--merge-map <file>` | audit, clean | Save winner and loser record IDs for a bulk merge. Needs `--id`. |
-| `--merge` | clean | Fill empty cells on the kept record from the rows it replaces. |
+| `--out <file>` | audit, check, clean, apply, init | Save the groups, the checked list, the cleaned copy, or the settings file. |
+| `--removed <file>` | clean, apply | Also save the rows that were removed. |
+| `--merge-map <file>` | audit, clean, apply | Save winner and loser record IDs for a bulk merge. Needs `--id`. |
+| `--merge` | clean, apply | Fill empty cells on the kept record from the rows it replaces. |
 | `--include-possible` | clean | Also remove rows from groups that need review. |
 | `--new-only` | check | With `--out`, save only the rows that are not in the CRM file. |
 | `--report <file>` | audit, trend | Save a `.md` or `.html` report. |
 | `--json` | all | Print the result as JSON. |
 | `--limit <n>` | audit, check, trend | Groups or rows to print, and groups in a report. Default 10. |
-| `--bom` | audit, check, clean | Start saved CSV files with a byte order mark so accents open correctly in spreadsheet programs. The earlier name, `--excel`, still works. |
-| `--force` | audit, check, clean, init, trend | Allow an output to replace a file that exists. |
+| `--bom` | audit, check, clean, apply | Start saved CSV files with a byte order mark so accents open correctly in spreadsheet programs. The earlier name, `--excel`, still works. |
+| `--force` | audit, check, clean, apply, init, trend | Allow an output to replace a file that exists. It never allows an output to be a file being read. |
 | `--sheet <name or n>` | all | The sheet to read from an .xlsx file. |
 | `--config <file.json>` | all | Load a settings file. |
 | `--max-rows <n>` | all | Read at most n records per file. Default 1,000,000. |
@@ -576,7 +663,9 @@ Run `dedupe --help` for every option.
 - Blank rows are skipped in both formats. Row numbers in a report count the rows that are not blank, so they match your file when it has no blank rows.
 - It reads exports. It does not connect to your CRM and cannot change it.
 - Saved files are CSV, Markdown or HTML. It does not write .xlsx.
-- `clean` works on one file. `--merge` fills empty cells and keeps the kept record's value where rows disagree. It does not combine two values into one.
+- `apply` acts on group keys. A key changes when a group gains or loses a record, when a record's ID changes, or, without `--id`, when a matched value is edited. A decision on a group that has changed since the review is not used, and the group is counted as undecided.
+- `apply` takes the record to keep from `--keep`, not from the decisions file. It cannot tell whether the "Decision" column was filled in by a person.
+- `clean` and `apply` work on one file. `--merge` fills empty cells and keeps the kept record's value where rows disagree. It does not combine two values into one.
 - A keep rule from `--prefer` picks one existing value for a column. It does not combine values, and it leaves a tie between two different values as a conflict. `newest` and `oldest` need dates that can be read as text, so the note above about dates in .xlsx files applies.
 - A merge map is a list for you to load. The tool never merges, deletes or changes a record in your CRM, and it does not know your CRM's import format, so you may have to rename the columns. It covers one file, and it leaves out any merge it cannot name safely by ID.
 - In a merge map, as in every saved CSV, an ID that starts with `=`, `+`, `-` or `@` gets a leading `'`. Remove it before you load the file anywhere that would keep it.
@@ -588,7 +677,7 @@ Run `dedupe --help` for every option.
 
 ## Security
 
-Your file stays on your machine. The program has no dependencies, never opens a network connection, never changes the file it reads, and will not replace an existing file unless you pass `--force`. A settings file cannot make it write, and `init` writes one only when you pass `--out`. An .xlsx file is unpacked in memory, within fixed size limits. Tests enforce each of these. See [SECURITY.md](SECURITY.md).
+Your file stays on your machine. The program has no dependencies, never opens a network connection, never changes the file it reads, and will not replace an existing file unless you pass `--force`. An output can never be a file being read, also through a symbolic link or a hard link to it. A settings file cannot make it write, and `init` writes one only when you pass `--out`. An .xlsx file is unpacked in memory, within fixed size limits. Tests enforce each of these. See [SECURITY.md](SECURITY.md).
 
 ## Development
 
@@ -596,23 +685,23 @@ Your file stays on your machine. The program has no dependencies, never opens a 
 node --test
 ```
 
-There is no build step and nothing to install.
+There is no build step and nothing to install. Changes in each version are in [CHANGELOG.md](CHANGELOG.md).
 
 ## Publishing
 
-For the maintainer. The package is set up for npm but is not published by any script or workflow.
+For the maintainer. The package is set up for npm under the name `crm-dedupe-cli`, but it is not published yet, and no script or workflow publishes it.
 
 ```bash
 npm pack --dry-run
 ```
 
-Check that the list holds only `bin`, `lib`, `sample`, `README.md`, `SECURITY.md`, `LICENSE` and `package.json`. Then:
+Check that the list holds only `bin`, `lib`, `sample`, `README.md`, `SECURITY.md`, `CHANGELOG.md`, `LICENSE` and `package.json`. A test in `test/package.test.js` checks the same list on every run. Then:
 
 ```bash
 npm publish --access public
 ```
 
-This needs your own npm login (`npm login`). After that, `npx crm-dedupe-cli audit your-export.csv` works for anyone.
+This needs your own npm login (`npm login`). `npm publish` first runs the tests through the `prepublishOnly` script and stops if one fails. That script runs only on a publish, never when someone installs the package. After that, `npx crm-dedupe-cli audit your-export.csv` works for anyone.
 
 ## License
 

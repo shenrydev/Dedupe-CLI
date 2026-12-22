@@ -7,7 +7,7 @@ A CRM export is customer data. This tool is built so that data never leaves your
 - It reads the files you name on the command line, and nothing else.
 - It never opens a network connection. There is no telemetry, no update check, and no login.
 - It never changes a file it reads.
-- It writes a file only when you pass `--out`, `--removed`, `--merge-map` or `--report`, and only to the path you give.
+- It writes a file only when you pass `--out`, `--removed`, `--merge-map` or `--report`, and only to the path you give. `dedupe apply` is the same: it writes the cleaned copy to `--out` and nothing else unless you ask.
 - It will not replace a file that already exists unless you pass `--force`.
 - Saved files are created so that only your user account can read them.
 - Nothing is kept between runs. There is no cache.
@@ -19,8 +19,8 @@ A CRM export is customer data. This tool is built so that data never leaves your
 
 1. Read the source. It is eleven small files: `bin/dedupe.js`, `lib/cli.js`, `lib/csv.js`, `lib/match.js`, `lib/health.js`, `lib/merge.js`, `lib/config.js`, `lib/init.js`, `lib/keys.js`, `lib/report.js`, `lib/xlsx.js`.
 2. Search them for `require(`. The only modules loaded are Node's file system and path modules, the files above, and in one file, `lib/xlsx.js`, Node's built-in `zlib`. An .xlsx file is a zip of XML, and `zlib` is what unpacks it. It is used for one call that unpacks into memory with a size limit. It cannot open files or reach the network. A test fails if any other file loads it, or if that file loads anything else.
-3. Search them for `fs.`. Only `bin/dedupe.js` and `lib/cli.js` touch the file system, and `lib/cli.js` has exactly one call that writes. The merge map and the settings file from `init` go through that same call.
-4. Open `package.json`. It lists no dependencies and no install scripts.
+3. Search them for `fs.`. Only `bin/dedupe.js` and `lib/cli.js` touch the file system, and `lib/cli.js` has exactly one call that writes. The merge map, the settings file from `init` and every file `apply` saves go through that same call. The other calls read a file, or read facts about one, such as its size and its file number.
+4. Open `package.json`. It lists no dependencies and no install scripts. Its two scripts are `test` and `prepublishOnly`. Both run the tests. `prepublishOnly` runs on the maintainer's machine before a publish. npm does not run it when you install or run the package.
 5. Turn off your internet connection and run it. It works the same.
 
 ## What it defends against
@@ -30,11 +30,13 @@ A CRM export is customer data. This tool is built so that data never leaves your
 | Your records being sent somewhere | The code loads no network module and has no code that makes a request. A test fails if one is added. |
 | A compromised dependency | There are none, and no lock file to tamper with. |
 | A script that runs when you install | The package has no install scripts. |
-| A cell that takes over your terminal | Text from a file is never printed raw. Control characters, escape sequences and text-direction overrides are replaced with spaces before anything is shown. This covers every command, including the `--by` breakdown, `trend`, `init`, and the messages about `--prefer` and `--merge-map`. |
+| A cell that takes over your terminal | Text from a file is never printed raw. Control characters, escape sequences and text-direction overrides are replaced with spaces before anything is shown. This covers every command, including the `--by` breakdown, `trend`, `init`, `apply`, and the messages about `--prefer` and `--merge-map`. |
 | A cell that contains a spreadsheet formula | In every saved CSV file, a cell that starts with `=`, `+`, `-`, `@`, tab, or return gets a leading `'`, so a spreadsheet shows it as text. A plain signed number such as `-40` and a phone number such as `+1 555 010 0199` are left as typed, because they hold nothing a spreadsheet could run. The `'` means a spreadsheet shows the cell as text and does not run it. |
 | A record ID that contains a spreadsheet formula | A merge map is a saved CSV like the others, so its ID cells get the same leading `'`. The "Chosen by rule" notes in the removed rows file do too. |
 | A cell that injects markup into a report | Every value in an HTML report is escaped, so a cell holding `<script>` shows as text. The page has no scripts, loads nothing from anywhere, and carries a content security policy that blocks both even if something slipped through. In a Markdown report, pipes, backticks, brackets, angle brackets and emphasis marks are escaped, so a cell cannot break a table or add markup. |
-| Overwriting your data by mistake | An output can never be a file being read, including through a link to it. That covers every input: the data files, the settings file and the decisions file. An existing file is not replaced without `--force`. Two outputs cannot share a name. Every output, `--merge-map` and the settings file from `init` included, is checked before the first one is written, and all writes go through one function. |
+| Overwriting your data by mistake | An output can never be a file being read, including through a symbolic link or a hard link to it. A hard link is a second name for the same file, so the tool compares the device and file number of each output with those of every file it read. That covers every input: the data files, the settings file and the decisions file. An existing file is not replaced without `--force`. Two outputs cannot share a name. Every output, `--merge-map` and the settings file from `init` included, is checked before the first one is written, and all writes go through one function. |
+| A decisions file applied to the wrong export | `apply` ties a decision to a group only by its group key. It never matches by row number or by anything close. If no key in the decisions file belongs to a group in the export, it stops, says how many keys matched and how many did not, and writes nothing. When some match, the ones that do not are counted and printed, and their decisions are not used. |
+| A decision word reaching program internals | The words `apply` accepts in a Decision column are a fixed list, looked up with `Object.hasOwn`. Anything else is counted as not understood and decides nothing. A group whose rows disagree is left alone. |
 | A merge map that points a merge at the wrong record | A merge map names records by ID only, and needs `--id`. A merge is left out when either ID is empty or a filler. A whole group is left out when one of its IDs is on more than one row of the file. What was left out is counted and printed. |
 | An option value that was forgotten | An option that needs a value refuses another option in its place. `--out --force` stops with a message. It does not write a file named `--force`. |
 | A settings file that writes somewhere | A settings file may only hold a fixed list of matching and printing choices. File names and `--force` are refused, as is any unknown key or wrong kind of value. It is read only when named and is limited to 64 KB. The file `init` writes is built from that same list, and a test reads files it writes back through the settings reader. |
@@ -59,6 +61,9 @@ Tests in `test/security.test.js` check these on every change, so a later edit ca
 - A keep rule from `--prefer` replaces the kept record's value in the cleaned copy without counting a conflict. The removed rows file says which rule chose each value.
 - The settings file from `init` holds your column headers. If a header is sensitive, so is the file.
 - On Windows, the "only your user account can read saved files" protection depends on the folder's own permissions.
+- The hard link check needs the file system to give each file a number. Most do. Where one reports no number, the tool cannot tell a hard link from a separate file, and falls back to comparing paths and following symbolic links. Without `--force` an existing file is never replaced in either case.
+- `apply` acts on what the "Decision" column says. It cannot tell who typed it. Read the decisions file before you run it, and keep the removed rows with `--removed`.
+- `apply` picks the record to keep with `--keep`, not from the decisions file. If that differs from the row the file shows, the run says in how many groups.
 - The tool matches on cleaned values. A group marked "strong match" is still a suggestion. Look before you delete. `clean --merge` keeps the kept record's value where rows disagree, so read the conflicts in the removed rows file.
 - A Markdown report is plain text with everything from your file escaped. Some viewers still turn a bare web address into a link. The HTML report does not.
 - A group key is a short label that tells groups apart. It is not a secret and not a security feature. With `--id` it is built from record IDs. Without it, it is built from cleaned values.
@@ -70,7 +75,8 @@ Tests in `test/security.test.js` check these on every change, so a later edit ca
 - Zero dependencies and zero build step. What is in the repo is what runs.
 - The test workflow pins its one GitHub Action to a commit and has read-only permissions.
 - Dependabot keeps that pinned action current.
-- The npm package holds only `bin`, `lib`, `sample`, the README, this file and the license. Nothing publishes it automatically.
+- The npm package holds only `bin`, `lib`, `sample`, the README, this file, the change log and the license. A test checks the exact list of files, and that no test, workflow or saved output is among them. Nothing publishes it automatically.
+- The package is not on npm yet. Until it is, `npx crm-dedupe-cli` does not run this tool. Use `npx github:shenrydev/dedupe-cli`.
 
 ## Reporting a problem
 
