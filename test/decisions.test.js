@@ -188,3 +188,68 @@ test("readDecisions finds the columns in any letter case", () => {
   assert.deepEqual(Array.from(read.keys), ["g-1"]);
   assert.equal(read.notUnderstood, 2);
 });
+
+test("merge and undecided are understood in a decisions file, and do not skip a group", (t) => {
+  const dir = tempDir(t);
+  const result = dedupe("audit", sample, "--decisions", decide(dir, "Redfern", "Merge"));
+  assert.match(result.out, /Duplicate groups: 7/);
+  assert.match(result.out, /Skipped: 0 groups marked "not a duplicate"/);
+  assert.doesNotMatch(result.out, /not understood/);
+  const read = keys.readDecisions(["Group key", "Decision"], [["g-1", "Merge"], ["g-2", "Undecided"], ["g-3", "Not a duplicate"], ["g-4", "maybe"]]);
+  assert.deepEqual(Array.from(read.keys), ["g-3"]);
+  assert.equal(read.notUnderstood, 1);
+});
+
+test("decision words come from a fixed list", () => {
+  assert.ok(Object.isFrozen(keys.DECISION_WORDS));
+  assert.equal(keys.decisionOf(" MERGE. "), "merge");
+  assert.equal(keys.decisionOf("'Not a duplicate"), "not");
+  assert.equal(keys.decisionOf("Undecided"), "");
+  assert.equal(keys.decisionOf(""), "");
+  assert.equal(keys.decisionOf(null), "");
+  ["constructor", "toString", "hasOwnProperty", "valueOf", "__proto__", "merge all", "yes"].forEach((word) => {
+    assert.equal(keys.decisionOf(word), null, word);
+  });
+});
+
+test("readReview reads a groups file: every key, each decision, and the row to keep", () => {
+  const headers = ["Group", "Match", "Why", "Suggested action", "Row in file", "Group key", "Decision", "Name"];
+  const read = keys.readReview(headers, [
+    ["1", "Strong match", "", "Keep", "2", "g-1", "merge", "a"],
+    ["1", "Strong match", "", "Merge into row 2", "4", "g-1", "", "a"],
+    ["2", "Needs review", "", "Review first: Merge into row 9", "5", "g-2", "", "b"],
+    ["2", "Needs review", "", "Review first: Keep", "9", "g-2", "not a duplicate", "b"],
+    ["3", "Strong match", "", "Keep", "6", "g-3", "", "c"],
+    ["3", "Strong match", "", "Merge into row 6", "7", "g-3", "", "c"],
+    ["4", "Strong match", "", "Keep", "10", "g-4", "ask Sam", "d"],
+    ["4", "Strong match", "", "Merge into row 10", "11", "", "merge", "d"],
+  ]);
+  assert.equal(read.ok, true);
+  assert.deepEqual(Array.from(read.keys), ["g-1", "g-2", "g-3", "g-4"]);
+  assert.deepEqual(Array.from(read.decisions), [["g-1", "merge"], ["g-2", "not"]]);
+  assert.deepEqual(Array.from(read.keepRows), [["g-1", 2], ["g-2", 9], ["g-3", 6], ["g-4", 10]]);
+  // One decision that is not a word, and one on a row with no key.
+  assert.equal(read.notUnderstood, 2);
+});
+
+test("readReview reads a decisions file with one row per group, as the browser auditor saves it", () => {
+  const headers = ["Group", "Group key", "Decision", "Match", "Why", "Row to keep", "Rows in group"];
+  const read = keys.readReview(headers, [
+    ["1", "g-1", "Merge", "Strong match", "", "2", "2; 4"],
+    ["2", "g-2", "Not a duplicate", "Needs review", "", "", "5; 9"],
+    ["3", "g-3", "Undecided", "Strong match", "", "6", "6; 7"],
+  ]);
+  assert.deepEqual(Array.from(read.keys), ["g-1", "g-2", "g-3"]);
+  assert.deepEqual(Array.from(read.decisions), [["g-1", "merge"], ["g-2", "not"]]);
+  assert.deepEqual(Array.from(read.keepRows), [["g-1", 2], ["g-3", 6]]);
+  assert.equal(read.notUnderstood, 0);
+});
+
+test("readReview leaves a group alone when its rows disagree, and needs both columns", () => {
+  const rows = [["g-1", "merge"], ["g-1", "not a duplicate"], ["g-2", "not a dupe"], ["g-2", "merge"]];
+  const read = keys.readReview(["Group key", "Decision"], rows);
+  assert.deepEqual(Array.from(read.decisions), [["g-1", "not"], ["g-2", "not"]]);
+  assert.equal(read.keepRows.size, 0);
+  assert.equal(keys.readReview(["Group key", "Notes"], rows).ok, false);
+  assert.match(keys.readReview(["Key", "Decision"], rows).message, /needs a "Group key" column and a "Decision" column/);
+});
