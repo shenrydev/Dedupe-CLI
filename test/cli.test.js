@@ -203,3 +203,42 @@ test("an option that needs a value refuses another option in its place", (t) => 
   assert.deepEqual(parseArgs(["--name", "-"]).options, { name: "-" });
   assert.throws(() => parseArgs(["--out", "--force"]), /needs a value/);
 });
+
+// ---- Fixes from the code review ----
+
+test("a cleaned copy or a list of new rows is never written from part of a file", (t) => {
+  const os = require("node:os");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dedupe-partial-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const sampleDir = path.join(__dirname, "..", "sample");
+  const accounts = path.join(sampleDir, "accounts.csv");
+  const leads = path.join(sampleDir, "new-leads.csv");
+  const run = (...argv) => {
+    const out = [];
+    const err = [];
+    const code = require("../lib/cli.js").run(argv, { out: (line) => out.push(line), err: (line) => err.push(line) });
+    return { code, out: out.join("\n"), err: err.join("\n") };
+  };
+  const cleaned = path.join(dir, "clean.csv");
+  const partial = run("clean", accounts, "--out", cleaned, "--max-rows", "10");
+  assert.equal(partial.code, 2);
+  assert.match(partial.err, /has more than 10 records, so the cleaned copy would be missing the rest\. Raise --max-rows/);
+  assert.equal(fs.existsSync(cleaned), false);
+  assert.equal(run("clean", accounts, "--out", cleaned, "--max-rows", "25").code, 0);
+
+  const groups = path.join(dir, "groups.csv");
+  assert.equal(run("audit", accounts, "--out", groups).code, 0);
+  const applied = path.join(dir, "applied.csv");
+  assert.equal(run("apply", accounts, "--decisions", groups, "--out", applied, "--max-rows", "10").code, 2);
+  assert.equal(fs.existsSync(applied), false);
+
+  const fresh = path.join(dir, "new.csv");
+  const check = run("check", accounts, leads, "--new-only", "--out", fresh, "--max-rows", "5");
+  assert.equal(check.code, 2);
+  assert.match(check.err, /the list of new rows would be missing the rest/);
+  assert.equal(fs.existsSync(fresh), false);
+  // Without a saved list the check still runs, and the JSON says what was cut off.
+  const json = JSON.parse(run("check", accounts, leads, "--max-rows", "8", "--json").out);
+  assert.deepEqual(json.truncated, { crmFile: true, newFile: false });
+  assert.deepEqual(JSON.parse(run("check", accounts, leads, "--json").out).truncated, { crmFile: false, newFile: false });
+});
