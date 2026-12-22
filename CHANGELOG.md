@@ -2,6 +2,15 @@
 
 What changed in each version of Dedupe CLI, newest first. Written from the commit history.
 
+## 0.4.1 (2026-12-22)
+
+Fixed
+
+- A group is a strong match only when every record in it is tied by a shared email or by two records agreeing on two kinds of value. A chain of single shared values, such as a name shared with one record and a phone shared with another, now needs review. Before, `clean` could remove such records without review.
+- Company and person names in non-Latin scripts are compared on their own letters. Before, a name such as one in Japanese or Cyrillic followed by a legal ending was reduced to that ending.
+- `clean`, `apply` and `check --new-only --out` refuse to save a file when a file was cut off at `--max-rows`, because the saved file would be missing records.
+- `check --json` reports whether either file was cut off.
+
 ## 0.4.0 (2026-12-22)
 
 Added

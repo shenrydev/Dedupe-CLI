@@ -106,7 +106,7 @@ Files: 3
 Records: 45
 The files are read as one list. In each group, "keep" marks the record that would stay if they were one file.
 
-Duplicate groups: 12 (9 strong, 3 to review)
+Duplicate groups: 12 (5 strong, 7 to review)
 Records in a group: 33 (73.3% of all records)
 Extra records if every group were merged: 21
 ```
@@ -587,7 +587,7 @@ Each record is reduced to a few cleaned-up signals. Records that share a signal 
 | Person | First name, last name and company together, for contact and lead files |
 | Address | Letter case, punctuation, short forms such as St and Ave, and suite or unit wording. Paired with the postal code or the city. |
 
-A group is a **strong match** when records share an email, or agree on two different kinds of signal. A group that shares only one name, website, phone or address **needs review**, because two real companies can share a switchboard number, a parent company's website or a building.
+A group is a **strong match** when its records share an email, or two of them agree on two different kinds of signal, and every record in the group is tied in that way. A chain of single shared values, such as a name shared with one record and a phone shared with another, needs review. A group that shares only one name, website, phone or address **needs review**, because two real companies can share a switchboard number, a parent company's website or a building.
 
 Values such as "N/A" and "unknown" are never treated as a match. A value shared by more than 25 records is treated as a default and ignored. Change that with `--max-shared`.
 
@@ -650,7 +650,7 @@ Run `dedupe --help` for every option.
 | `--force` | audit, check, clean, apply, init, trend | Allow an output to replace a file that exists. It never allows an output to be a file being read. |
 | `--sheet <name or n>` | all | The sheet to read from an .xlsx file. |
 | `--config <file.json>` | all | Load a settings file. |
-| `--max-rows <n>` | all | Read at most n records per file. Default 1,000,000. |
+| `--max-rows <n>` | all | Read at most n records per file. Default 1,000,000. `clean`, `apply` and `check --new-only --out` refuse to save a file when a file was cut off at this limit, because the saved file would be missing records. |
 | `--fail-on-duplicates` | audit, check, trend | Exit with code 1 when duplicates, or new groups, are found. |
 
 ## Limits
