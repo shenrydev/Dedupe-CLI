@@ -14,7 +14,7 @@ Added
 
 Changed
 
-- `--excel` is now `--bom`. The old name still works.
+- The option that starts saved files with a byte order mark is now `--bom`. Its earlier name still works.
 - "Merge" and "Undecided" in a Decision column are understood. With `audit`, `clean` and `trend` they no longer count as "not understood".
 - `clean` no longer prints the "rows were removed, not merged" note when it removed no rows.
 - In an audit of several files, a long file path keeps its end in group lines, so files with the same name stay distinct.
