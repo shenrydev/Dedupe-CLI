@@ -101,7 +101,13 @@ test("file content cannot break a table or inject markup in the Markdown report"
   assert.match(text, /Tom &amp; Jerry's "Best" \\\| \\`code\\` \\\*bold/);
   assert.equal(
     report.escapeMarkdown("| `code` *bold* _it_ [link](http://evil.example) <b> ~~x~~"),
-    "\\| \\`code\\` \\*bold\\* \\_it\\_ \\[link\\](http://evil.example) &lt;b&gt; \\~\\~x\\~\\~",
+    "\\| \\`code\\` \\*bold\\* \\_it\\_ \\[link\\](http\\://evil.example) &lt;b&gt; \\~\\~x\\~\\~",
+  );
+  // A bare address is not left to be turned into a live link.
+  assert.equal(report.escapeMarkdown("see http://e.example and HTTPS://E.example, www.e.example, mailto:a@e.example"), "see http\\://e.example and HTTPS\\://E.example, www\\.e.example, mailto\\:a@e.example");
+  assert.equal(
+    report.escapeMarkdown("plain words: not a link"),
+    "plain words: not a link",
   );
   // No cell can add a column: every table row has as many unescaped pipes as its header.
   const lines = text.split("\n");

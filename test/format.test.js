@@ -152,7 +152,7 @@ test("hostile cells and headers cannot inject Markdown or HTML into the audit", 
   assert.match(result.out, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
   assert.match(result.out, /\\# Top \\\| \\`code\\` \\\*bold\\\* \\_it\\_ \\\[link\\\]\(h/);
   // The hostile header is escaped in the section heading and in the table.
-  assert.match(result.out, /^## Duplicates by Owner \\\| \\`x\\` &lt;b&gt;\\\[a\\\]\(http:\/\/evil\.example\)$/m);
+  assert.match(result.out, /^## Duplicates by Owner \\\| \\`x\\` &lt;b&gt;\\\[a\\\]\(http\\:\/\/evil\.example\)$/m);
   // A line break inside a cell does not start a new line, so "# line two" stays inside its cell.
   assert.match(result.out, /line one \\# line two \\\| still two/);
   assert.doesNotMatch(result.out, /^#+ (line two|Owned|Also owned|Top)/m);
@@ -167,7 +167,7 @@ test("hostile cells and headers cannot inject Markdown or HTML into the health r
   const result = dedupe("health", file, "--format", "markdown");
   assert.equal(result.code, 0);
   assert.equal(assertSafeMarkdown(result.out, HEALTH_HEADINGS), 1);
-  assert.match(result.out, /^\| Owner \\\| \\`x\\` &lt;b&gt;\\\[a\\\]\(http:\/\/evil\.example\) \| /m);
+  assert.match(result.out, /^\| Owner \\\| \\`x\\` &lt;b&gt;\\\[a\\\]\(http\\:\/\/evil\.example\) \| /m);
   assert.match(result.out, /^\| \\# Heading \| /m);
   // Four columns in the file, four rows in the table, and no more.
   assert.equal(result.lines.filter((line) => line.startsWith("| ")).length, 5);

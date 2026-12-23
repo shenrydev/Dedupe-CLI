@@ -16,6 +16,10 @@ Changed
 - Markdown reports, saved or printed, now escape `#` as well, so a cell cannot start a heading.
 - The matching engine takes an optional `ignore` function and has a new `signalValues` helper. Matching is unchanged when neither is used.
 
+Fixed
+
+- A bare web address in a cell is no longer left for a Markdown reader to turn into a live link. This covers `--format markdown` and `--report file.md`.
+
 ## 0.4.1 (2026-12-22)
 
 Fixed
