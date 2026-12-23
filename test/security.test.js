@@ -624,6 +624,52 @@ test("apply prints no control characters and keeps saved cells safe", (t) => {
 
 // ---- Guard against the pattern used by malicious agent skills and packages ----
 
+test("explain, the ignore list and printed Markdown only read and print, and print nothing raw", (t) => {
+  const esc = "\u001b";
+  const dir = tempDir(t);
+  const data = path.join(dir, "data.csv");
+  fs.writeFileSync(
+    data,
+    [`Na${esc}[31mme,Email,Phone`, `"<script>a()</script> | \`x\` # ${esc}[2J",a@acme.example,555-010-0100`, `Acme\u202e,A@acme.example,555-010-0100`, "Bolt,,555-010-0100"].join("\n"),
+  );
+  const list = path.join(dir, "ignore.txt");
+  fs.writeFileSync(list, `555-010-0100\n${esc}]0;owned\u0007\n`);
+  const before = [fs.readFileSync(data), fs.readFileSync(list)];
+  const runs = [
+    ["explain", data, "--row", "2", "--ignore-values", list],
+    ["explain", data, "--row", "4"],
+    ["audit", data, "--ignore-values", list],
+    ["audit", data, "--format", "markdown", "--ignore-values", list],
+    ["health", data, "--format", "markdown"],
+    ["check", data, data, "--ignore-values", list],
+  ];
+  runs.forEach((argv) => {
+    const result = dedupe(...argv);
+    assert.equal(result.code, 0, argv.join(" "));
+    assert.doesNotMatch(result.out + result.err, /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/, argv.join(" "));
+    if (argv.includes("markdown")) assert.doesNotMatch(result.out, /[<>]|(^|[^\\])`/, argv.join(" "));
+  });
+  // The ignore list is an input: no output may be the list, with --force or without.
+  ["--out", "--merge-map"].forEach((option) => {
+    const refused = dedupe("audit", data, "--id", "1", "--ignore-values", list, option, list, "--force");
+    assert.equal(refused.code, 2);
+    assert.match(refused.err, /is a file being read/);
+  });
+  // explain takes no option that saves a file.
+  ["--out", "--removed", "--report", "--merge-map"].forEach((option) => {
+    assert.equal(dedupe("explain", data, "--row", "2", "--id", "1", option, path.join(dir, "saved.md")).code, 2, option);
+  });
+  // Nothing was written and nothing that was read has changed.
+  assert.deepEqual(fs.readdirSync(dir).sort(), ["data.csv", "ignore.txt"]);
+  assert.deepEqual([fs.readFileSync(data), fs.readFileSync(list)], before);
+  // A settings file cannot name an ignore list or choose the print format.
+  ["ignoreValues", "format", "row", "record"].forEach((key) => {
+    const settings = path.join(dir, key + ".json");
+    fs.writeFileSync(settings, JSON.stringify({ [key]: "x" }));
+    assert.equal(dedupe("audit", data, "--config", settings).code, 2, key);
+  });
+});
+
 test("no bundled packages, no encoded blobs and no code built from text", () => {
   const { execFileSync } = require("node:child_process");
   const fs = require("node:fs");
