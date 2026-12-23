@@ -240,7 +240,7 @@ test("init mistakes", (t) => {
   assert.match(dedupe("init", sample, "--merge-map", path.join(dir, "m.csv")).err, /--merge-map does not work with "init"/);
   assert.match(dedupe("init", sample, "--prefer", "Phone=longest").err, /--prefer does not work with "init"/);
   assert.match(dedupe("init", path.join(dir, "missing.csv")).err, /Cannot find/);
-  assert.match(dedupe("nope", sample).err, /The commands are audit, apply, check, clean, health, init and trend\./);
+  assert.match(dedupe("nope", sample).err, /The commands are audit, apply, check, clean, explain, health, init and trend\./);
   // A file with nothing to match on is described, but there is nothing to save.
   const plain = write(dir, "plain.csv", "A,B\n1,2\n3,4\n");
   const described = dedupe("init", plain);
