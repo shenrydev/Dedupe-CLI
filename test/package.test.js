@@ -89,7 +89,7 @@ test("the version is the same in the package, the program and the change log", (
   const log = fs.readFileSync(path.join(root, "CHANGELOG.md"), "utf8");
   const versions = Array.from(log.matchAll(/^## (\d+\.\d+\.\d+)/gm), (found) => found[1]);
   assert.equal(versions[0], pkg.version);
-  ["0.4.0", "0.3.0", "0.2.0", "0.1.0"].forEach((version) => assert.ok(versions.includes(version), version));
+  ["0.4.1", "0.4.0", "0.3.0", "0.2.0", "0.1.0"].forEach((version) => assert.ok(versions.includes(version), version));
   // Newest first, each version once.
   assert.deepEqual(versions, Array.from(new Set(versions)));
   const number = (version) => version.split(".").reduce((sum, part) => sum * 1000 + Number(part), 0);

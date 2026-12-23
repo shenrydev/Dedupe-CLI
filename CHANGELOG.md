@@ -2,6 +2,20 @@
 
 What changed in each version of Dedupe CLI, newest first. Written from the commit history.
 
+## 0.5.0 (2026-12-23)
+
+Added
+
+- `dedupe explain <file> --row <n>` explains one record: the group it is in, the rows it is tied to, the exact cleaned values that matched, and whether each tie alone is strong. `--id <column> --record <value>` names the record by its ID. It says plainly when the record is in no group, and why each of its values linked nothing. It only prints.
+- `--ignore-values <file>` takes a text file with one value on each line that must never link records, such as a switchboard number or a generic mailbox. Each value is cleaned the way its column is. It works with `audit`, `check`, `clean`, `apply`, `trend` and `explain`, and the summary says how many listed values were found. The file is only read, is limited to 1 MB, and cannot be named in a settings file.
+- `--format markdown` on `audit` and `health` prints the result as a Markdown report to paste into a ticket or a document.
+- `--json` results have a new `ignoreValues` entry when a list was given. Nothing else in them changed.
+
+Changed
+
+- Markdown reports, saved or printed, now escape `#` as well, so a cell cannot start a heading.
+- The matching engine takes an optional `ignore` function and has a new `signalValues` helper. Matching is unchanged when neither is used.
+
 ## 0.4.1 (2026-12-22)
 
 Fixed

@@ -4,7 +4,7 @@
 
 Find duplicate records in a CRM export from the command line.
 
-Point it at a CSV or .xlsx file of accounts, contacts or leads. It tells you which records are the same company or person, which one to keep, and which rows of a new list you already have. It can merge the duplicates into a cleaned copy, apply the decisions you made in a review, save a merge map of record IDs for a bulk merge in your CRM, compare this week's export with last week's, and write a report you can send to someone. It runs on your machine, has no dependencies, and sends nothing anywhere.
+Point it at a CSV or .xlsx file of accounts, contacts or leads. It tells you which records are the same company or person, which one to keep, and which rows of a new list you already have. It can merge the duplicates into a cleaned copy, apply the decisions you made in a review, save a merge map of record IDs for a bulk merge in your CRM, compare this week's export with last week's, and write a report you can send to someone. It can explain why one record was matched, leave out values you list as never meaning a match, and print an audit as Markdown to paste into a ticket. It runs on your machine, has no dependencies, and sends nothing anywhere.
 
 It uses the same matching engine as the [CRM Dedupe Auditor](https://github.com/shenrydev/crm-dedupe-auditor), which does this in a browser. Use the browser tool for a one-off look. Use this when the file is large, when you want it in a script, or when you want a cleaned file out the other end.
 
@@ -68,6 +68,7 @@ The sample companies and people are made up.
 | `dedupe check <crm> <new>` | Checks a new list against your CRM file before you import it. |
 | `dedupe clean <file> --out <cleaned.csv>` | Writes a copy with the duplicate rows removed, or merged with `--merge`. |
 | `dedupe apply <file> --decisions <reviewed.csv> --out <cleaned.csv>` | Writes the cleaned copy from a groups file you reviewed. Only the groups you marked "merge" are merged. |
+| `dedupe explain <file> --row <n>` | Explains one record: the group it is in, the rows it is tied to, and the cleaned values that matched. |
 | `dedupe health <file>` | Shows how filled in and how clean each column is. |
 | `dedupe init <file>` | Shows the columns it would guess and which look doubtful, and can save them as a settings file. |
 | `dedupe trend <before> <now>` | Compares two exports of the same list: which groups are new, which were resolved. |
@@ -254,6 +255,64 @@ Billing Email    68.0%          8          0  none
 ```
 
 "Fillers" are values such as N/A, unknown or test that stand in for nothing.
+
+`dedupe health accounts.csv --format markdown` prints the same table as Markdown. See [Reports](#reports).
+
+### explain
+
+When a group looks wrong, or a record you expected to match did not, ask about that one record.
+
+```bash
+dedupe explain sample/accounts.csv --row 4
+```
+
+```
+File: sample/accounts.csv (25 records)
+Matching on: Account Name (name), Website (website), Billing Email (email), Phone (phone)
+
+Row 4: Harbor and Pine Logistics, Inc. | harborpine.example/contact | 555.010.0101
+
+Cleaned values on this row
+  Website  harborpine.example         On 2 rows. Links this row.
+  Phone    5550100101                 On 2 rows. Links this row.
+  Name     harbor and pine logistics  On 2 rows. Links this row.
+
+Row 4 is in a duplicate group. Strong match. 2 records. Group key g-fc9407fc821c330a.
+  Rows in the group: 2, 4
+  Suggested action for this row: merge into row 2
+
+Tied to row 2: Harbor & Pine Logistics | https://www.harborpine.example | billing@harborpine.example | (555) 010-0101
+  Same website: harborpine.example
+  Same phone: 5550100101
+  Same name: harbor and pine logistics
+  This tie alone is strong: two kinds of value agree.
+```
+
+You can also name the record by its ID:
+
+```bash
+dedupe explain sample/accounts.csv --id "Account ID" --record A-1002
+```
+
+```
+Row 3 (Account ID A-1002): Northgate Dental Supply | northgatedental.example | ap@northgatedental.example | 555-010-0102
+
+Cleaned values on this row
+  Email    ap@northgatedental.example  On no other row.
+  Website  northgatedental.example     On no other row.
+  Phone    5550100102                  On no other row.
+  Name     northgate dental supply     On no other row.
+
+Row 3 is not in any duplicate group.
+```
+
+- `--row` is the row in the file. Row 1 holds the column names, so the first record is row 2. These are the row numbers `audit` prints.
+- `--record` looks the value up in the `--id` column. If the value is on more than one row, the run stops and lists the rows.
+- "Cleaned values" are the values the record is matched on, after cleaning. Each one says whether it links the row, is on no other row, is too common to count (`--max-shared`), or is on your ignore list.
+- "Tied to" lists each row that shares a value with this one, the exact cleaned values that matched, and whether that tie alone is strong. A tie is strong when the email is the same, or two kinds of value agree.
+- A row that is in the group only through another row is listed apart, with a note that it shares no value with this one.
+- Use the same matching options as your audit, such as `--close-names`, `--max-shared`, `--ignore-values` and the column options, so the groups are the same.
+- `explain` works on one file. It only prints. It takes `--json`.
 
 ### trend
 
@@ -479,6 +538,41 @@ Skipped: 1 group marked "not a duplicate" in groups.csv
 - When you use `--decisions` and `--out` together, the saved file carries the old decisions forward. Each week's saved file can be the next week's decisions file.
 - A decision that is not `not a duplicate`, `merge` or `undecided` is counted and ignored, and the report says how many.
 
+## Ignore list: values that never link records
+
+Some values are shared by records that are not duplicates: a switchboard number, a generic mailbox, a parent company's website, a shared office address. Put them in a text file, one on each line:
+
+```
+# Values that never mean a match
+555-010-0105
+info@example.example
+1 Market Street
+```
+
+```bash
+dedupe audit sample/accounts.csv --ignore-values ignore.txt
+```
+
+```
+Duplicate groups: 7 (4 strong, 3 to review)
+Records in a group: 14 (56.0% of the file)
+Extra records if every group were merged: 7
+Ignored values: 1 of the 3 listed in ignore.txt is in the data, in 2 cells. A listed value links nothing.
+```
+
+Without the list, that sample file has 5 strong groups. Two records shared the listed phone and a name. With the phone left out, only the name is left, so that group needs review.
+
+- It works with `audit`, `check`, `clean`, `apply`, `trend` and `explain`. Use the same list for `apply` as for the audit the review came from, so the groups are the same.
+- Each line is cleaned the way its column is. A phone number can be typed any way. An email is compared without letter case. A website is reduced to its domain. A name loses its legal ending. A street address is matched whatever postal code or city it is paired with.
+- A line that reads as an email is only an email. A line of digits and phone punctuation is only a phone number. Any other line is tried as a website, a name and a street address.
+- A listed website also covers the same domain under `--email-domains`. A listed email does not hide its website.
+- A person, meaning first name, last name and company together, cannot be listed.
+- A line that starts with `#` is a note. Blank lines are skipped. A line that cannot be read as any kind of value is counted and reported.
+- The summary says how many listed values are in the data and in how many cells. `--json` has the same numbers under `ignoreValues`.
+- A listed value is left out before the `--max-shared` count, so it is not reported as too common.
+- Group keys do not change when you add a list.
+- The file is only read. It is limited to 1 MB, it cannot be standard input, it cannot be named in a settings file, and no output can be written over it.
+
 ## Duplicates by owner or source
 
 ```bash
@@ -510,6 +604,8 @@ dedupe trend last-week.csv this-week.csv --id "Account ID" --report trend.md
 - The file name picks the format. `.md` is Markdown to paste into a ticket. `.html` is one self-contained page to send to a manager. Any other ending is refused.
 - A report has the summary numbers, the `--by` breakdown when you asked for one, and the first 10 groups. `--limit` changes how many.
 - The HTML page has a small built-in style sheet, no scripts, and loads nothing from anywhere. Everything that came from your file is escaped, so a cell cannot add markup to the page.
+- `--format markdown` prints the Markdown report on screen, and saves nothing. It works with `audit` and `health`: `dedupe audit accounts.csv --format markdown`. Only the report is printed, so you can pipe it to the clipboard or into a file. It cannot be combined with `--json`.
+- In Markdown, every value from your file is escaped: pipes, backticks, brackets, angle brackets, `#`, emphasis marks and backslashes. Line breaks inside a cell become spaces. A cell cannot break a table, start a heading, or add a link, an image or HTML.
 - A report is written the same guarded way as every other output: never over a file being read, also through a symbolic link or a hard link to it, never over an existing file without `--force`, and readable only by your user account.
 
 ## Address matching
@@ -628,10 +724,13 @@ Run `dedupe --help` for every option.
 | `--name`, `--website`, `--email`, `--phone <column>` | all | Column to match on, by header or position. `none` turns it off. |
 | `--first-name`, `--last-name`, `--company <column>` | all | Columns that match people in contact and lead files. |
 | `--address`, `--city`, `--postal <column>` | all | Street address, city and postal code columns. |
-| `--close-names` | audit, clean, apply, trend | Also link names one typed character apart. |
-| `--email-domains` | audit, check, clean, apply, trend | Also link records whose emails share a company domain. |
+| `--close-names` | audit, clean, apply, trend, explain | Also link names one typed character apart. |
+| `--email-domains` | audit, check, clean, apply, trend, explain | Also link records whose emails share a company domain. |
 | `--max-shared <n>` | all but health | Ignore a value shared by more than n records. Default 25. |
-| `--id <column>` | audit, clean, apply, trend, init | The record ID column, for stable group keys and for the merge map. |
+| `--ignore-values <file>` | audit, check, clean, apply, trend, explain | A text file with one value on each line that never links records. Limit 1 MB. |
+| `--id <column>` | audit, clean, apply, trend, init, explain | The record ID column, for stable group keys and for the merge map. With `explain`, the column `--record` is looked up in. |
+| `--row <n>` | explain | The record to explain, by its row in the file. The first record is row 2. |
+| `--record <value>` | explain | The record to explain, by its value in the `--id` column. |
 | `--decisions <file>` | audit, clean, trend, apply | Skip groups marked "not a duplicate" in a saved groups file. With `apply`: the reviewed file whose groups marked "merge" are merged. |
 | `--keep <rule>` | audit, clean, apply, trend | `complete` (default), `oldest` or `newest`. |
 | `--date-column <column>` | audit, clean, apply, trend, init | Date column for `oldest` and `newest`. |
@@ -645,6 +744,7 @@ Run `dedupe --help` for every option.
 | `--new-only` | check | With `--out`, save only the rows that are not in the CRM file. |
 | `--report <file>` | audit, trend | Save a `.md` or `.html` report. |
 | `--json` | all | Print the result as JSON. |
+| `--format <text or markdown>` | audit, health | `markdown` prints the result as a Markdown report. `text` is the default. |
 | `--limit <n>` | audit, check, trend | Groups or rows to print, and groups in a report. Default 10. |
 | `--bom` | audit, check, clean, apply | Start saved CSV files with a byte order mark so accents open correctly in spreadsheet programs. The earlier name, `--excel`, still works. |
 | `--force` | audit, check, clean, apply, init, trend | Allow an output to replace a file that exists. It never allows an output to be a file being read. |
@@ -672,12 +772,14 @@ Run `dedupe --help` for every option.
 - `init` guesses columns from the header row, the same way the other commands do. It reads the values only to list possible ID columns and to flag doubtful guesses. Those flags are hints from simple counts, and a column with no flag can still be the wrong one. It does not choose `--keep`, `--close-names` or any other matching rule for you.
 - `init` saves the guessed date column as `dateColumn`. With a date column set, `clean --merge` leaves that column alone on the kept record, as it does with `--keep oldest` and `--keep newest`.
 - Address matching knows common English short forms. It does not look addresses up or correct them, and it does not treat "First" and "1st" as the same.
+- `explain` works on one file, and looks at the groups as `audit` would find them with the same options. It does not read a decisions file.
+- An ignore list holds exact values. It has no patterns, and it compares cleaned values, so a value that cleans to nothing cannot be listed. A short line such as a company name is also compared against website and address cells, after the cleaning each of those gets.
 - A Markdown report escapes everything from your file, but some viewers turn a plain web address into a link by themselves.
 - Matching is exact on cleaned values, plus the optional close-spelling match on names. It does not use AI and does not guess.
 
 ## Security
 
-Your file stays on your machine. The program has no dependencies, never opens a network connection, never changes the file it reads, and will not replace an existing file unless you pass `--force`. An output can never be a file being read, also through a symbolic link or a hard link to it. A settings file cannot make it write, and `init` writes one only when you pass `--out`. An .xlsx file is unpacked in memory, within fixed size limits. Tests enforce each of these. See [SECURITY.md](SECURITY.md).
+Your file stays on your machine. The program has no dependencies, never opens a network connection, never changes the file it reads, and will not replace an existing file unless you pass `--force`. An output can never be a file being read, also through a symbolic link or a hard link to it. A settings file cannot make it write, and `init` writes one only when you pass `--out`. An ignore list is only read, and `explain` only prints. An .xlsx file is unpacked in memory, within fixed size limits. Tests enforce each of these. See [SECURITY.md](SECURITY.md).
 
 ## Development
 
