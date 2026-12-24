@@ -20,6 +20,10 @@ Fixed
 
 - A bare web address in a cell is no longer left for a Markdown reader to turn into a live link. This covers `--format markdown` and `--report file.md`.
 
+Changed
+
+- The tests now run on Linux and Windows. The macOS job was dropped because the hosted runners kept cancelling it before it started.
+
 ## 0.4.1 (2026-12-22)
 
 Fixed
