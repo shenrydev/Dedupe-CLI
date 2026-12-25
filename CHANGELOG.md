@@ -2,6 +2,12 @@
 
 What changed in each version of Dedupe CLI, newest first. Written from the commit history.
 
+## 0.5.1 (2026-12-25)
+
+Changed
+
+- The matching engine, `lib/match.js`, is now the same file, byte for byte, as the one in the CRM Dedupe Auditor and the GTM MCP server. A test pins its hash, so the three cannot drift apart. It gained two helpers the other tools use, `groupTies` and `strongTie`, and exports `normalizePersonName`. Matching and every result are unchanged.
+
 ## 0.5.0 (2026-12-23)
 
 Added
