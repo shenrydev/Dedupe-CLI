@@ -2,6 +2,18 @@
 
 What changed in each version of Dedupe CLI, newest first. Written from the commit history.
 
+## 0.6.0 (2026-12-27)
+
+Added
+
+- `dedupe audit <file> --fail-over <percent>` exits with code 3 when the share of records in a duplicate group is above the percent, so a scheduled job or a CI step can stop on a dirty export. The percent is a number from 0 to 100, such as `5` or `2.5`. Anything else is refused with code 2. A share equal to the percent passes. The audit prints one line with the result. It is a `failOver` entry in `--json` and a summary row in Markdown and in a saved report. When the share is over, code 3 wins over code 1 from `--fail-on-duplicates`.
+- `dedupe audit <file> --top <n>` prints only the n largest groups, by number of records, with a line saying how many groups and records were left out. It also limits the groups in `--json`, where a `top` entry holds the counts, in `--format markdown` and in a report saved with `--report`. A group keeps the number it has in the full list and in the file saved with `--out`. `--out` and `--merge-map` still save every group. It is used in place of `--limit`.
+- The README and `--help` list every exit code: 0, 1, 2 and 3.
+
+Changed
+
+- Neither new option can be set in a settings file. Nothing else in `--json` changed, and output without the new options is the same as before.
+
 ## 0.5.1 (2026-12-25)
 
 Changed

@@ -4,7 +4,7 @@
 
 Find duplicate records in a CRM export from the command line.
 
-Point it at a CSV or .xlsx file of accounts, contacts or leads. It tells you which records are the same company or person, which one to keep, and which rows of a new list you already have. It can merge the duplicates into a cleaned copy, apply the decisions you made in a review, save a merge map of record IDs for a bulk merge in your CRM, compare this week's export with last week's, and write a report you can send to someone. It can explain why one record was matched, leave out values you list as never meaning a match, and print an audit as Markdown to paste into a ticket. It runs on your machine, has no dependencies, and sends nothing anywhere.
+Point it at a CSV or .xlsx file of accounts, contacts or leads. It tells you which records are the same company or person, which one to keep, and which rows of a new list you already have. It can merge the duplicates into a cleaned copy, apply the decisions you made in a review, save a merge map of record IDs for a bulk merge in your CRM, compare this week's export with last week's, and write a report you can send to someone. It can explain why one record was matched, leave out values you list as never meaning a match, and print an audit as Markdown to paste into a ticket. It can stop a scheduled job when too large a share of the records are duplicates, and print only the largest groups. It runs on your machine, has no dependencies, and sends nothing anywhere.
 
 It uses the same matching engine as the [CRM Dedupe Auditor](https://github.com/shenrydev/crm-dedupe-auditor), which does this in a browser. Use the browser tool for a one-off look. Use this when the file is large, when you want it in a script, or when you want a cleaned file out the other end.
 
@@ -82,6 +82,8 @@ dedupe audit accounts.csv --out duplicate-groups.csv
 ```
 
 - Prints the first 10 groups. `--limit 50` prints more.
+- `--top 5` prints only the 5 largest groups, by number of records, and says how many were left out. See [The largest groups](#the-largest-groups).
+- `--fail-over 5` exits with code 3 when more than 5% of the records are in a duplicate group. See [In scripts and CI](#in-scripts-and-ci).
 - `--out` saves every group as a CSV with a suggested action per row: "Keep" or "Merge into row 12". It also has a "Group key" column and an empty "Decision" column. See [Decisions](#decisions-mark-a-group-not-a-duplicate-once).
 - `--keep oldest` or `--keep newest` picks the record to keep by date instead of by how complete it is.
 - `--close-names` also links names that are one typed character apart, such as "Halcyon Freight" and "Halcyon Frieght".
@@ -602,11 +604,34 @@ dedupe trend last-week.csv this-week.csv --id "Account ID" --report trend.md
 ```
 
 - The file name picks the format. `.md` is Markdown to paste into a ticket. `.html` is one self-contained page to send to a manager. Any other ending is refused.
-- A report has the summary numbers, the `--by` breakdown when you asked for one, and the first 10 groups. `--limit` changes how many.
+- A report has the summary numbers, the `--by` breakdown when you asked for one, and the first 10 groups. `--limit` changes how many. `--top` puts the largest groups in it.
 - The HTML page has a small built-in style sheet, no scripts, and loads nothing from anywhere. Everything that came from your file is escaped, so a cell cannot add markup to the page.
 - `--format markdown` prints the Markdown report on screen, and saves nothing. It works with `audit` and `health`: `dedupe audit accounts.csv --format markdown`. Only the report is printed, so you can pipe it to the clipboard or into a file. It cannot be combined with `--json`.
 - In Markdown, every value from your file is escaped: pipes, backticks, brackets, angle brackets, `#`, emphasis marks and backslashes. Line breaks inside a cell become spaces. A cell cannot break a table, start a heading, or add a link, an image or HTML.
 - A report is written the same guarded way as every other output: never over a file being read, also through a symbolic link or a hard link to it, never over an existing file without `--force`, and readable only by your user account.
+
+## The largest groups
+
+```bash
+dedupe audit sample/accounts.csv sample/contacts.csv --top 2
+```
+
+```
+Group 1. Strong match. 4 records
+  ...
+
+Group 7. Needs review. 3 records
+  ...
+
+Showing the 2 largest of 11 groups. Left out: 9 groups with 18 records. Use --out to save them all.
+```
+
+- `--top <n>` prints the n groups with the most records, largest first. Groups of the same size keep their usual order: strong matches before the ones that need review.
+- A group keeps the number it has in the full list, which is also its number in the file saved with `--out`. That is why the second group above is group 7.
+- The line at the end says how many groups were left out and how many records they hold. The summary counts at the top are always for the whole file.
+- It works the same in every output. `--json` holds only those groups in `duplicateGroups`, and a `top` entry with `asked`, `shown`, `leftOutGroups` and `leftOutRecords`. `--format markdown` and a report saved with `--report` hold those groups and the same line.
+- `--out` and `--merge-map` still save every group.
+- `--top` is used in place of `--limit` when both are given. It is a whole number of 1 or more, works with `audit` only, and cannot be set in a settings file.
 
 ## Address matching
 
@@ -711,9 +736,32 @@ dedupe check accounts.csv import.csv --fail-on-duplicates
 dedupe trend last-week.csv this-week.csv --id "Account ID" --fail-on-duplicates
 ```
 
+```bash
+dedupe audit accounts.csv --fail-over 5
+```
+
 - `--json` prints the full result as JSON on standard output. Each group has its `key`.
 - `--fail-on-duplicates` exits with code 1 when duplicates are found, so a pipeline can stop an import. On `trend` it exits with code 1 only when there are new groups.
-- Exit codes: `0` done, `1` duplicates found with `--fail-on-duplicates`, `2` could not run.
+- `--fail-over <percent>` is for `audit`. It exits with code 3 when the share of records in a duplicate group is above the percent you give, so a scheduled job or a CI step can let a few duplicates pass and stop on a dirty export. A share equal to the percent passes. `--fail-over 0` stops on any duplicate.
+- The percent is a number from 0 to 100, with up to four decimal places, such as `5` or `2.5`, and no percent sign. Anything else is refused with code 2. It cannot be set in a settings file.
+- The audit prints one line with the result, such as `Over the limit: 56.00% of records are in a duplicate group. --fail-over allows 50%.` In `--json` it is `"failOver": { "percent": 50, "over": true }`. In Markdown and in a saved report it is a row of the summary.
+- Groups skipped with `--decisions` are not counted in the share. When both `--fail-over` and `--fail-on-duplicates` are given and the share is over, the code is 3.
+
+| Exit code | Meaning |
+|---|---|
+| `0` | Done. |
+| `1` | Duplicates, or new groups on `trend`, were found and `--fail-on-duplicates` was given. |
+| `2` | Could not run: a wrong option, a file that cannot be read, or an output that was refused. |
+| `3` | The share of records in duplicate groups is over `--fail-over`. |
+
+A step in a shell script that stops on a dirty export and tells the two failures apart:
+
+```bash
+dedupe audit accounts.csv --fail-over 5 --top 5
+code=$?
+if [ "$code" -eq 3 ]; then echo "Too many duplicates. Clean the export first."; exit 1; fi
+if [ "$code" -ne 0 ]; then echo "The audit could not run."; exit 1; fi
+```
 
 Run `dedupe --help` for every option.
 
@@ -746,12 +794,14 @@ Run `dedupe --help` for every option.
 | `--json` | all | Print the result as JSON. |
 | `--format <text or markdown>` | audit, health | `markdown` prints the result as a Markdown report. `text` is the default. |
 | `--limit <n>` | audit, check, trend | Groups or rows to print, and groups in a report. Default 10. |
+| `--top <n>` | audit | Print only the n largest groups, with a line saying how many were left out. Also in `--json`, Markdown and a saved report. Used in place of `--limit`. |
 | `--bom` | audit, check, clean, apply | Start saved CSV files with a byte order mark so accents open correctly in spreadsheet programs. The earlier name, `--excel`, still works. |
 | `--force` | audit, check, clean, apply, init, trend | Allow an output to replace a file that exists. It never allows an output to be a file being read. |
 | `--sheet <name or n>` | all | The sheet to read from an .xlsx file. |
 | `--config <file.json>` | all | Load a settings file. |
 | `--max-rows <n>` | all | Read at most n records per file. Default 1,000,000. `clean`, `apply` and `check --new-only --out` refuse to save a file when a file was cut off at this limit, because the saved file would be missing records. |
 | `--fail-on-duplicates` | audit, check, trend | Exit with code 1 when duplicates, or new groups, are found. |
+| `--fail-over <percent>` | audit | Exit with code 3 when more than this share of the records, from 0 to 100, is in a duplicate group. |
 
 ## Limits
 
@@ -807,16 +857,17 @@ This needs your own npm login (`npm login`). `npm publish` first runs the tests 
 
 ## More free GTM tools
 
-This is one of seven open source tools in the same series. Each one is free, has no signup, and keeps your data on your machine.
+This is one of eight open source tools in the same series. Each one is free, has no signup, and keeps your data on your machine.
 
 | Tool | What it does | Code |
 |---|---|---|
 | [Speed-to-Lead Calculator](https://seankhenry.com/tools/speed-to-lead-calculator) | How fast your team answers new leads, and what the delay costs. Runs in the browser. | [Source](https://github.com/shenrydev/speed-to-lead-calculator) |
 | [CRM Dedupe Auditor](https://seankhenry.com/tools/crm-dedupe-auditor) | Finds likely duplicate records in a CRM export and says why each pair matched. Runs in the browser. | [Source](https://github.com/shenrydev/crm-dedupe-auditor) |
 | [Rev Share and Payout Calculator](https://seankhenry.com/tools/rev-share-payout-calculator) | Partner payouts, tiers, holds and statements from one file. Runs in the browser. | [Source](https://github.com/shenrydev/rev-share-payout-calculator) |
-| [GTM Agent Skills](https://seankhenry.com/tools/gtm-agent-skills) | Ten skills that teach a coding agent common RevOps jobs. | [Source](https://github.com/shenrydev/gtm-agent-skills) |
-| [GTM MCP Server](https://seankhenry.com/tools/gtm-mcp-server) | A read-only local MCP server with ten tools for CRM exports. | [Source](https://github.com/shenrydev/GTMMCPserver) |
+| [GTM Agent Skills](https://seankhenry.com/tools/gtm-agent-skills) | Twelve skills that teach a coding agent common RevOps jobs. | [Source](https://github.com/shenrydev/gtm-agent-skills) |
+| [GTM MCP Server](https://seankhenry.com/tools/gtm-mcp-server) | A read-only local MCP server with thirteen tools for CRM exports. | [Source](https://github.com/shenrydev/GTMMCPserver) |
 | [RevOps Plugin for Claude Code](https://seankhenry.com/tools/revops-plugin) | The skills, an analyst agent and the server in one install. | [Source](https://github.com/shenrydev/RevOpspluginforClaudeCode) |
+| [Awesome GTM Engineering](https://seankhenry.com/tools/awesome-gtm-engineering) | A curated list of open source GTM tools, with the license on every entry. | [Source](https://github.com/shenrydev/awesome-gtm-engineering) |
 
 Want to help? See [CONTRIBUTING.md](CONTRIBUTING.md).
 
