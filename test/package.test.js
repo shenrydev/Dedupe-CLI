@@ -17,6 +17,7 @@ const INTENDED = [
   "README.md",
   "SECURITY.md",
   "bin/dedupe.js",
+  "lib/baseline.js",
   "lib/cli.js",
   "lib/config.js",
   "lib/csv.js",
