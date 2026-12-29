@@ -2,6 +2,22 @@
 
 What changed in each version of Dedupe CLI, newest first. Written from the commit history.
 
+## 0.7.0 (2026-12-29)
+
+Added
+
+- `dedupe audit <file> --write-baseline <file.json>` saves a baseline of the duplicate groups the run found: one SHA-256 fingerprint for each group, built from the record IDs with `--id` or from the cleaned values without it. The file holds no record values, IDs, headers or file names. The order of the rows does not change it, and it carries a format version.
+- `dedupe audit <file> --baseline <file>` reports only the groups that are not in a baseline, so a scheduled run shows what is new. The counts, the printed groups, `--by`, `--top`, the files saved with `--out`, `--merge-map` and `--report`, and the exit code from `--fail-on-duplicates` and `--fail-over` all cover the new groups only. One line gives the number of new, known and resolved groups. They are a `baseline` entry in `--json` and summary rows in Markdown and in a saved report.
+- Both options together save the new and the known groups under a second name, to roll the baseline forward.
+- A baseline that is missing, is not a baseline, is in another format version or is over 64 MB stops the run with code 2 and a message. A baseline saved with `--id` is refused without it, and the other way round.
+- `--write-baseline` needs a name that ends in `.json`, will not replace a file without `--force`, and is never written over a file being read, the baseline named with `--baseline` included. It is refused when the export was cut off at `--max-rows`.
+
+Changed
+
+- Neither new option can be set in a settings file, and both work with `audit` only. Nothing else in `--json` changed, and output without the new options is the same as before.
+- `lib/baseline.js` is a new file with no module loaded. It holds the SHA-256 code, and a test compares it with the one built into Node. `lib/match.js` is unchanged.
+- The README table of the other tools in the series lists every one of them.
+
 ## 0.6.0 (2026-12-27)
 
 Added
