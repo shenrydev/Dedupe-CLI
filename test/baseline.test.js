@@ -36,7 +36,7 @@ function lastWeek(t, name) {
 }
 
 function valid(groups, more) {
-  return JSON.stringify(Object.assign({ format: "dedupe-baseline", version: 1, hash: "sha256", keyedBy: "id", groups: groups || [] }, more));
+  return JSON.stringify(Object.assign({ format: "dedupe-baseline", version: 1, hash: "sha256", keyedBy: "id", members: "record", sources: 1, groups: groups || [] }, more));
 }
 
 // Last week's sample has 6 groups. This week's has 7: 5 of the same ones, 2 new
@@ -69,7 +69,9 @@ test("--write-baseline saves a versioned file of sorted fingerprints and says so
   assert.equal(result.err, "");
   assert.match(result.out, /Saved the baseline to .*base\.json: 6 groups, each as a fingerprint\. It holds no record values\./);
   const saved = JSON.parse(fs.readFileSync(file, "utf8"));
-  assert.deepEqual(Object.keys(saved), ["format", "version", "hash", "keyedBy", "groups"]);
+  assert.deepEqual(Object.keys(saved), ["format", "version", "hash", "keyedBy", "members", "sources", "groups"]);
+  assert.equal(saved.members, "record");
+  assert.equal(saved.sources, 1);
   assert.equal(saved.format, "dedupe-baseline");
   assert.equal(saved.version, 1);
   assert.equal(saved.hash, "sha256");
@@ -145,7 +147,7 @@ test("--json carries the counts, and its groups and totals are the new groups on
   const result = dedupe("audit", sample, ...ID, "--baseline", base, "--json");
   assert.equal(result.code, 0);
   const data = JSON.parse(result.out);
-  assert.deepEqual(data.baseline, { file: base, keyedBy: "id", groupsInBaseline: 6, newGroups: 2, knownGroups: 5, resolvedGroups: 1 });
+  assert.deepEqual(data.baseline, { file: base, keyedBy: "id", members: "record", sources: 1, groupsInBaseline: 6, newGroups: 2, knownGroups: 5, resolvedGroups: 1 });
   assert.equal(data.groups, 2);
   assert.equal(data.strongGroups, 1);
   assert.equal(data.recordsInGroups, 4);
@@ -157,7 +159,7 @@ test("--json carries the counts, and its groups and totals are the new groups on
 test("--json says what --write-baseline saved", (t) => {
   const file = path.join(tempDir(t), "base.json");
   const data = JSON.parse(dedupe("audit", sample, "--write-baseline", file, "--json").out);
-  assert.deepEqual(data.baselineSaved, { out: file, groups: 7, keyedBy: "values" });
+  assert.deepEqual(data.baselineSaved, { out: file, groups: 7, keyedBy: "values", members: "record", sources: 1 });
   assert.equal(data.baseline, undefined);
   assert.equal(data.groups, 7);
 });
@@ -263,17 +265,150 @@ test("a group skipped with --decisions is not new, not known and not resolved", 
   const result = dedupe("audit", sample, ...ID, "--baseline", base, "--decisions", decisions, "--json");
   const data = JSON.parse(result.out);
   assert.equal(data.skippedByDecision, 1);
-  assert.deepEqual(data.baseline, { file: base, keyedBy: "id", groupsInBaseline: 6, newGroups: 2, knownGroups: 4, resolvedGroups: 1 });
+  assert.deepEqual(data.baseline, { file: base, keyedBy: "id", members: "record", sources: 1, groupsInBaseline: 6, newGroups: 2, knownGroups: 4, resolvedGroups: 1 });
 });
 
-test("several files audited as one set work with a baseline", (t) => {
+test("several files audited as one set work with a baseline, given in the same order", (t) => {
   const dir = tempDir(t);
   const contacts = path.join(__dirname, "..", "sample", "contacts.csv");
   const base = path.join(dir, "base.json");
-  const first = JSON.parse(dedupe("audit", sample, contacts, "--write-baseline", base, "--json").out);
+  const saved = dedupe("audit", sample, contacts, "--write-baseline", base);
+  assert.match(saved.out, /with the same files in the same order and the same --id and matching options/);
+  const first = JSON.parse(dedupe("audit", sample, contacts, "--write-baseline", base, "--force", "--json").out);
   assert.ok(first.groups > 0);
-  const again = JSON.parse(dedupe("audit", contacts, sample, "--baseline", base, "--json").out);
-  assert.deepEqual(again.baseline, { file: base, keyedBy: "values", groupsInBaseline: first.groups, newGroups: 0, knownGroups: first.groups, resolvedGroups: 0 });
+  assert.deepEqual(first.baselineSaved, { out: base, groups: first.groups, keyedBy: "values", members: "file-and-record", sources: 2 });
+  const file = JSON.parse(fs.readFileSync(base, "utf8"));
+  assert.equal(file.members, "file-and-record");
+  assert.equal(file.sources, 2);
+  const again = JSON.parse(dedupe("audit", sample, contacts, "--baseline", base, "--json").out);
+  assert.deepEqual(again.baseline, {
+    file: base,
+    keyedBy: "values",
+    members: "file-and-record",
+    sources: 2,
+    groupsInBaseline: first.groups,
+    newGroups: 0,
+    knownGroups: first.groups,
+    resolvedGroups: 0,
+  });
+  // A record is told apart by the place of its file, so the other order makes
+  // the groups look new. It never makes a new group look known.
+  const swapped = JSON.parse(dedupe("audit", contacts, sample, "--baseline", base, "--json").out);
+  assert.equal(swapped.baseline.knownGroups, 0);
+  assert.equal(swapped.baseline.newGroups, first.groups);
+  assert.equal(swapped.baseline.resolvedGroups, first.groups);
+});
+
+// Two exports that number their records the same way: A-1 and A-2 are one
+// company in the first file and another company in the second.
+function reusedIds(dir) {
+  const head = "Account ID,Account Name,Website\n";
+  const one = path.join(dir, "east.csv");
+  const two = path.join(dir, "west.csv");
+  const clean = path.join(dir, "west-clean.csv");
+  fs.writeFileSync(one, head + "A-1,Harbor Kite Supply,harborkite.example\nA-2,Harbor Kite Supply Inc,harborkite.example\n");
+  fs.writeFileSync(two, head + "A-1,Juniper Lane Bakery,juniperlane.example\nA-2,Juniper Lane Bakery LLC,juniperlane.example\n");
+  fs.writeFileSync(clean, head + "A-1,Juniper Lane Bakery,juniperlane.example\nA-2,Quill and Fern Press,quillfern.example\n");
+  return { one, two, clean };
+}
+
+test("the same IDs in two files are two different groups in a baseline", (t) => {
+  const dir = tempDir(t);
+  const { one, two, clean } = reusedIds(dir);
+  const base = path.join(dir, "base.json");
+  // Both files hold a group of A-1 and A-2. The baseline keeps both.
+  const saved = dedupe("audit", one, two, ...ID, "--write-baseline", base);
+  assert.equal(saved.code, 0, saved.err);
+  assert.match(saved.out, /Saved the baseline to .*: 2 groups, each as a fingerprint/);
+  assert.equal(JSON.parse(fs.readFileSync(base, "utf8")).groups.length, 2);
+  assert.match(dedupe("audit", one, two, ...ID, "--baseline", base).out, /Baseline: 0 new groups, 2 known, 0 resolved\. Compared with .*, which holds 2 groups\./);
+
+  // A baseline from a run where only the first file had the group.
+  const earlierBase = path.join(dir, "earlier.json");
+  assert.match(dedupe("audit", one, clean, ...ID, "--write-baseline", earlierBase).out, /: 1 group, each as a fingerprint/);
+  // The second file now has a group with the same two IDs. It is new.
+  const result = dedupe("audit", one, two, ...ID, "--baseline", earlierBase, "--fail-on-duplicates");
+  assert.equal(result.code, 1);
+  assert.match(result.out, /Baseline: 1 new group, 1 known, 0 resolved\. Compared with .*, which holds 1 group\./);
+  assert.match(result.out, /Juniper Lane Bakery/);
+  assert.doesNotMatch(result.out, /Harbor Kite/);
+  // And when the first file is cleaned up, its group is resolved, not known.
+  const after = dedupe("audit", clean, two, ...ID, "--baseline", earlierBase);
+  assert.match(after.out, /Baseline: 1 new group, 0 known, 1 resolved\./);
+});
+
+test("a baseline from another number of files is refused, in both directions", (t) => {
+  const dir = tempDir(t);
+  const { one, two } = reusedIds(dir);
+  const single = path.join(dir, "single.json");
+  const pair = path.join(dir, "pair.json");
+  assert.equal(dedupe("audit", one, ...ID, "--write-baseline", single).code, 0);
+  assert.equal(dedupe("audit", one, two, ...ID, "--write-baseline", pair).code, 0);
+  const more = dedupe("audit", one, two, ...ID, "--baseline", single, "--fail-on-duplicates");
+  assert.equal(more.code, 2);
+  assert.equal(more.out, "");
+  assert.match(more.err, /single\.json was saved from 1 file and this run reads 2\. .*give the same files in the same order, or save a new baseline with --write-baseline\./);
+  const fewer = dedupe("audit", one, ...ID, "--baseline", pair);
+  assert.equal(fewer.code, 2);
+  assert.equal(fewer.out, "");
+  assert.match(fewer.err, /pair\.json was saved from 2 files and this run reads 1\./);
+  // One file still works as before.
+  assert.match(dedupe("audit", one, ...ID, "--baseline", single).out, /Baseline: 0 new groups, 1 known, 0 resolved\./);
+});
+
+test("a baseline that does not say how its files are told apart is refused", (t) => {
+  const dir = tempDir(t);
+  const print = "a".repeat(64);
+  const old = JSON.stringify({ format: "dedupe-baseline", version: 1, hash: "sha256", keyedBy: "id", groups: [print] });
+  const cases = [
+    [old, /does not say how many files it was saved from\. .*Save a new baseline with --write-baseline\./],
+    [valid([print], { sources: undefined }), /does not say how many files it was saved from/],
+    [valid([print], { members: undefined }), /does not say how many files it was saved from/],
+    [valid([print], { members: "base-name" }), /tells the files of a run apart in a way this program does not know/],
+    [valid([print], { members: "constructor" }), /in a way this program does not know/],
+    [valid([print], { members: ["record"] }), /in a way this program does not know/],
+    [valid([print], { members: "file-and-record" }), /number of files does not fit/],
+    [valid([print], { members: "record", sources: 2 }), /number of files does not fit/],
+    [valid([print], { sources: 0 }), /number of files does not fit/],
+    [valid([print], { sources: 1.5 }), /number of files does not fit/],
+    [valid([print], { sources: "1" }), /number of files does not fit/],
+    [valid([print], { sources: [1] }), /number of files does not fit/],
+    [valid([print], { members: "file-and-record", sources: 1e9 }), /number of files does not fit/],
+  ];
+  cases.forEach(([text, message], index) => {
+    const file = path.join(dir, `rule${index}.json`);
+    fs.writeFileSync(file, text);
+    const result = dedupe("audit", sample, ...ID, "--baseline", file, "--fail-on-duplicates");
+    assert.equal(result.code, 2, text);
+    assert.match(result.err, message, text);
+    assert.equal(result.out, "", text);
+  });
+});
+
+test("the group keys a decisions file goes by do not change with several files", (t) => {
+  const keys = require("../lib/keys.js");
+  const csv = require("../lib/csv.js");
+  const dir = tempDir(t);
+  const { one, two } = reusedIds(dir);
+  const data = JSON.parse(dedupe("audit", one, two, ...ID, "--json").out);
+  // The key is built from the IDs alone, with nothing about the file in it.
+  const key = keys.groupKey(["id:A-1", "id:A-2"]);
+  assert.deepEqual(data.duplicateGroups.map((group) => group.key), [key, key]);
+  // A groups file saved from several files still skips its groups when passed back.
+  const contacts = path.join(__dirname, "..", "sample", "contacts.csv");
+  const groups = path.join(dir, "groups.csv");
+  assert.equal(dedupe("audit", sample, contacts, "--out", groups).code, 0);
+  const parsed = csv.parse(fs.readFileSync(groups, "utf8"), {});
+  const decision = parsed.headers.indexOf("Decision");
+  assert.ok(decision >= 0);
+  const edited = [parsed.headers].concat(parsed.rows.map((row) => row.map((cell, index) => (index === decision ? "not a duplicate" : cell))));
+  const decisions = path.join(dir, "decisions.csv");
+  fs.writeFileSync(decisions, csv.serialize(edited) + "\r\n");
+  const all = JSON.parse(dedupe("audit", sample, contacts, "--json").out).groups;
+  const skipped = JSON.parse(dedupe("audit", sample, contacts, "--decisions", decisions, "--json").out);
+  assert.ok(all > 0);
+  assert.equal(skipped.skippedByDecision, all);
+  assert.equal(skipped.groups, 0);
 });
 
 test("a file with no duplicates gives an empty baseline, and against it every group is new", (t) => {
@@ -443,7 +578,7 @@ test("nothing in a baseline is used as a path or an option", (t) => {
   assert.equal({}.force, undefined);
   assert.equal({}.writeBaseline, undefined);
   // The parser returns only what it checked.
-  assert.deepEqual(Object.keys(baseline.parse(hostile)).sort(), ["groups", "keyedBy", "ok"]);
+  assert.deepEqual(Object.keys(baseline.parse(hostile)).sort(), ["groups", "keyedBy", "members", "ok", "sources"]);
 });
 
 test("--write-baseline never writes over a file being read, with or without --force", (t) => {
