@@ -12,7 +12,7 @@ Added
 - A baseline says how it was saved, in `members` and `sources`. One saved from another number of files than the run reads is refused with code 2, and so is one without the two entries. A baseline saved by an earlier build of this unreleased version has to be saved again.
 - Both options together save the new and the known groups under a second name, to roll the baseline forward.
 - A baseline that is missing, is not a baseline, is in another format version or is over 64 MB stops the run with code 2 and a message. A baseline saved with `--id` is refused without it, and the other way round.
-- `--write-baseline` needs a name that ends in `.json`, will not replace a file without `--force`, and is never written over a file being read, the baseline named with `--baseline` included. It is refused when the export was cut off at `--max-rows`.
+- `--write-baseline` needs a name that ends in `.json`, will not replace a file without `--force`, and is never written over a file being read, the baseline named with `--baseline` included. It is refused when the export was cut off at `--max-rows`. `--baseline` is refused then too, because the groups in the rows that were not read would be counted as resolved.
 
 Changed
 

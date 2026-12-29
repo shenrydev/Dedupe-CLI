@@ -689,7 +689,7 @@ That run exits with code 1, because two groups are new. Without the baseline the
 - A group that gains or loses a record gets a new fingerprint, so it counts as one resolved group and one new group, as in `trend`.
 - A group skipped with `--decisions` is not new, not known and not resolved. `--write-baseline` saves the groups the run reports, so skipped groups are not in it.
 - A baseline that is missing, is not a baseline, is in another format version or is over 64 MB stops the run with code 2 and a message, and prints no result. So does a `--write-baseline` name that does not end in `.json`, that exists already without `--force`, or that is a file being read.
-- Both options work with `audit` only and cannot be set in a settings file. A baseline is not saved from an export that was cut off at `--max-rows`.
+- Both options work with `audit` only and cannot be set in a settings file. A baseline is not saved from an export that was cut off at `--max-rows`, and is not compared with one: the run stops with code 2, because the groups in the rows that were not read would be counted as resolved.
 - `trend` answers the same question from two exports and can show the resolved records. A baseline needs only this week's export and one small file with no records in it.
 
 ## Address matching

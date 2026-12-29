@@ -688,6 +688,31 @@ test("a baseline is not saved from an export that was cut off at --max-rows", (t
   assert.equal(fs.existsSync(file), false);
 });
 
+test("--baseline is refused when the export was cut off at --max-rows, instead of counting the rest as resolved", (t) => {
+  const dir = tempDir(t);
+  const base = path.join(dir, "base.json");
+  assert.match(dedupe("audit", sample, ...ID, "--write-baseline", base).out, /: 7 groups, each as a fingerprint/);
+  const out = path.join(dir, "groups.csv");
+  const next = path.join(dir, "next.json");
+  const cut = dedupe("audit", sample, ...ID, "--baseline", base, "--max-rows", "10", "--out", out, "--write-baseline", next, "--fail-on-duplicates");
+  assert.equal(cut.code, 2);
+  assert.equal(cut.out, "");
+  assert.match(cut.err, /has more than 10 records, so a comparison with the baseline would count groups in the rest as resolved\. Raise --max-rows to read the whole file\./);
+  assert.deepEqual(fs.readdirSync(dir).sort(), ["base.json"]);
+  assert.equal(dedupe("audit", sample, ...ID, "--baseline", base, "--max-rows", "10", "--json").code, 2);
+  // Any one cut off file of several is enough.
+  const contacts = path.join(__dirname, "..", "sample", "contacts.csv");
+  const pair = path.join(dir, "pair.json");
+  assert.equal(dedupe("audit", contacts, sample, "--write-baseline", pair).code, 0);
+  const several = dedupe("audit", contacts, sample, "--baseline", pair, "--max-rows", "20");
+  assert.equal(several.code, 2);
+  assert.match(several.err, /accounts\.csv has more than 20 records/);
+  // A limit the file fits in changes nothing: the sample has 25 records.
+  const whole = dedupe("audit", sample, ...ID, "--baseline", base, "--max-rows", "25");
+  assert.equal(whole.code, 0);
+  assert.match(whole.out, /Baseline: 0 new groups, 7 known, 0 resolved\./);
+});
+
 test("the two options only work with audit, and cannot be set in a settings file", (t) => {
   const dir = tempDir(t);
   const base = lastWeek(t);
