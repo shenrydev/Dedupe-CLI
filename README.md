@@ -4,7 +4,7 @@
 
 Find duplicate records in a CRM export from the command line.
 
-Point it at a CSV or .xlsx file of accounts, contacts or leads. It tells you which records are the same company or person, which one to keep, and which rows of a new list you already have. It can merge the duplicates into a cleaned copy, apply the decisions you made in a review, save a merge map of record IDs for a bulk merge in your CRM, compare this week's export with last week's, and write a report you can send to someone. It can explain why one record was matched, leave out values you list as never meaning a match, and print an audit as Markdown to paste into a ticket. It can stop a scheduled job when too large a share of the records are duplicates, and print only the largest groups. It runs on your machine, has no dependencies, and sends nothing anywhere.
+Point it at a CSV or .xlsx file of accounts, contacts or leads. It tells you which records are the same company or person, which one to keep, and which rows of a new list you already have. It can merge the duplicates into a cleaned copy, apply the decisions you made in a review, save a merge map of record IDs for a bulk merge in your CRM, compare this week's export with last week's, and write a report you can send to someone. It can explain why one record was matched, leave out values you list as never meaning a match, and print an audit as Markdown to paste into a ticket. It can stop a scheduled job when too large a share of the records are duplicates, print only the largest groups, and keep a baseline so a scheduled run reports only the duplicates that are new. It runs on your machine, has no dependencies, and sends nothing anywhere.
 
 It uses the same matching engine as the [CRM Dedupe Auditor](https://github.com/shenrydev/crm-dedupe-auditor), which does this in a browser. Use the browser tool for a one-off look. Use this when the file is large, when you want it in a script, or when you want a cleaned file out the other end.
 
@@ -347,6 +347,7 @@ In both: 5
 - `--json` prints the result as JSON. `--report trend.md` or `--report trend.html` saves a report.
 - `--fail-on-duplicates` exits with code 1 only when there are new groups.
 - `--decisions` skips decided groups on both sides.
+- To get the new groups without keeping last week's export, see [Baseline](#baseline-report-only-new-duplicates).
 
 ### init
 
@@ -633,6 +634,62 @@ Showing the 2 largest of 11 groups. Left out: 9 groups with 18 records. Use --ou
 - `--out` and `--merge-map` still save every group.
 - `--top` is used in place of `--limit` when both are given. It is a whole number of 1 or more, works with `audit` only, and cannot be set in a settings file.
 
+## Baseline: report only new duplicates
+
+A scheduled audit of the same list finds the same groups every week. A baseline lets it report only the ones that are new.
+
+Save a baseline once:
+
+```bash
+dedupe audit sample/accounts-last-week.csv --id "Account ID" --write-baseline baseline.json
+```
+
+```
+Saved the baseline to baseline.json: 6 groups, each as a fingerprint. It holds no record values.
+Pass it back with --baseline on a later run, with the same --id and matching options, to see only the new groups.
+```
+
+Then pass it back on a later export:
+
+```bash
+dedupe audit sample/accounts.csv --id "Account ID" --baseline baseline.json --fail-on-duplicates
+```
+
+```
+File: sample/accounts.csv
+Records: 25
+Matching on: Account Name (name), Website (website), Billing Email (email), Phone (phone)
+
+New duplicate groups: 2 (1 strong, 1 to review)
+Records in a group: 4 (16.0% of the file)
+Extra records if every group were merged: 2
+Baseline: 2 new groups, 5 known, 1 resolved. Compared with baseline.json, which holds 6 groups. Known groups are left out of this result.
+
+Group 1. Strong match. 2 records
+  Why: Same email: orders@summitrow.example; Same name: summit row coffee
+  row 9       keep   Summit Row Coffee Co. | summitrow.example | orders@summitrow.example | 555-010-0108
+  row 14      merge  The Summit Row Coffee Company | orders@summitrow.example
+
+Group 2. Needs review. 2 records
+  Why: Same website: lanternfish.example
+  row 12      keep   Lanternfish Media | lanternfish.example | team@lanternfish.example | 555-010-0111
+  row 20      merge  Lantern Fish Media | lanternfish.example
+```
+
+That run exits with code 1, because two groups are new. Without the baseline the same file has 7 groups.
+
+- A new group is one that is not in the baseline. A known group is in it, and is left out. A resolved group is in the baseline and was not found this time. Resolved groups are only counted, because the baseline holds no records to show.
+- With `--baseline`, everything covers the new groups only: the counts, the printed groups, `--by`, `--top`, the files saved with `--out`, `--merge-map` and `--report`, and the exit code from `--fail-on-duplicates` and `--fail-over`. In the run above, `--fail-over` goes by 16%, not by the 56% of the whole file.
+- The three counts are in every output. In text it is the line that starts with `Baseline:`. In `--json` it is `"baseline": { "file": "baseline.json", "keyedBy": "id", "groupsInBaseline": 6, "newGroups": 2, "knownGroups": 5, "resolvedGroups": 1 }`. In `--format markdown` and in a report saved with `--report` they are rows of the summary.
+- A baseline holds one fingerprint for each group: a SHA-256 hash of the record IDs in the group, or of the cleaned values when there is no `--id`. It holds no record values, IDs, headers or file names, the order of the rows does not matter, and the same groups always give the same file. It also holds a format version, and a file in another version is refused.
+- To roll the baseline forward, give both options with two different names: `--baseline baseline.json --write-baseline next.json`. The new file holds the new and the known groups. The file being read is never written over, with or without `--force`.
+- Use the same `--id` and the same matching options on every run. A baseline saved with `--id` is refused without it, and the other way round, because every group would look new. Name the ID column when you have one: a group then keeps its fingerprint when a record is edited.
+- A group that gains or loses a record gets a new fingerprint, so it counts as one resolved group and one new group, as in `trend`.
+- A group skipped with `--decisions` is not new, not known and not resolved. `--write-baseline` saves the groups the run reports, so skipped groups are not in it.
+- A baseline that is missing, is not a baseline, is in another format version or is over 64 MB stops the run with code 2 and a message, and prints no result. So does a `--write-baseline` name that does not end in `.json`, that exists already without `--force`, or that is a file being read.
+- Both options work with `audit` only and cannot be set in a settings file. A baseline is not saved from an export that was cut off at `--max-rows`.
+- `trend` answers the same question from two exports and can show the resolved records. A baseline needs only this week's export and one small file with no records in it.
+
 ## Address matching
 
 ```bash
@@ -740,18 +797,23 @@ dedupe trend last-week.csv this-week.csv --id "Account ID" --fail-on-duplicates
 dedupe audit accounts.csv --fail-over 5
 ```
 
+```bash
+dedupe audit accounts.csv --id "Account ID" --baseline baseline.json --fail-on-duplicates
+```
+
 - `--json` prints the full result as JSON on standard output. Each group has its `key`.
-- `--fail-on-duplicates` exits with code 1 when duplicates are found, so a pipeline can stop an import. On `trend` it exits with code 1 only when there are new groups.
+- `--fail-on-duplicates` exits with code 1 when duplicates are found, so a pipeline can stop an import. On `trend`, and on `audit` with `--baseline`, it exits with code 1 only when there are new groups.
 - `--fail-over <percent>` is for `audit`. It exits with code 3 when the share of records in a duplicate group is above the percent you give, so a scheduled job or a CI step can let a few duplicates pass and stop on a dirty export. A share equal to the percent passes. `--fail-over 0` stops on any duplicate.
 - The percent is a number from 0 to 100, with up to four decimal places, such as `5` or `2.5`, and no percent sign. Anything else is refused with code 2. It cannot be set in a settings file.
 - The audit prints one line with the result, such as `Over the limit: 56.00% of records are in a duplicate group. --fail-over allows 50%.` In `--json` it is `"failOver": { "percent": 50, "over": true }`. In Markdown and in a saved report it is a row of the summary.
-- Groups skipped with `--decisions` are not counted in the share. When both `--fail-over` and `--fail-on-duplicates` are given and the share is over, the code is 3.
+- `--baseline <file>` makes `audit` report only the groups that are not in a baseline saved earlier with `--write-baseline`, so a scheduled run stays quiet until something new turns up. See [Baseline](#baseline-report-only-new-duplicates).
+- Groups skipped with `--decisions` are not counted in the share. Neither are groups known from `--baseline`. When both `--fail-over` and `--fail-on-duplicates` are given and the share is over, the code is 3.
 
 | Exit code | Meaning |
 |---|---|
 | `0` | Done. |
-| `1` | Duplicates, or new groups on `trend`, were found and `--fail-on-duplicates` was given. |
-| `2` | Could not run: a wrong option, a file that cannot be read, or an output that was refused. |
+| `1` | Duplicates, or new groups on `trend` and on `audit` with `--baseline`, were found and `--fail-on-duplicates` was given. |
+| `2` | Could not run: a wrong option, a file that cannot be read, a baseline that cannot be used, or an output that was refused. |
 | `3` | The share of records in duplicate groups is over `--fail-over`. |
 
 A step in a shell script that stops on a dirty export and tells the two failures apart:
@@ -780,6 +842,8 @@ Run `dedupe --help` for every option.
 | `--row <n>` | explain | The record to explain, by its row in the file. The first record is row 2. |
 | `--record <value>` | explain | The record to explain, by its value in the `--id` column. |
 | `--decisions <file>` | audit, clean, trend, apply | Skip groups marked "not a duplicate" in a saved groups file. With `apply`: the reviewed file whose groups marked "merge" are merged. |
+| `--baseline <file>` | audit | Report only the groups that are not in a baseline file. Prints how many are new, known and resolved. The exit code goes by the new groups. |
+| `--write-baseline <file.json>` | audit | Save a baseline of the groups found: one SHA-256 fingerprint for each group and no record values. |
 | `--keep <rule>` | audit, clean, apply, trend | `complete` (default), `oldest` or `newest`. |
 | `--date-column <column>` | audit, clean, apply, trend, init | Date column for `oldest` and `newest`. |
 | `--prefer <column>=<rule>` | clean, apply | With `--merge`, choose one column's value by a rule: `kept`, `longest`, `newest`, `oldest`, `most-common` or `filled-first`. Once per column. |
@@ -823,13 +887,14 @@ Run `dedupe --help` for every option.
 - `init` saves the guessed date column as `dateColumn`. With a date column set, `clean --merge` leaves that column alone on the kept record, as it does with `--keep oldest` and `--keep newest`.
 - Address matching knows common English short forms. It does not look addresses up or correct them, and it does not treat "First" and "1st" as the same.
 - `explain` works on one file, and looks at the groups as `audit` would find them with the same options. It does not read a decisions file.
+- A baseline tells groups apart by fingerprint and holds nothing else. It cannot show what a known or a resolved group was. A group that changed counts as new, and a change to `--id` or to the matching options makes groups look new. Its fingerprints are not the group keys in `--json` and in saved files.
 - An ignore list holds exact values. It has no patterns, and it compares cleaned values, so a value that cleans to nothing cannot be listed. A short line such as a company name is also compared against website and address cells, after the cleaning each of those gets.
 - A Markdown report escapes everything from your file, but some viewers turn a plain web address into a link by themselves.
 - Matching is exact on cleaned values, plus the optional close-spelling match on names. It does not use AI and does not guess.
 
 ## Security
 
-Your file stays on your machine. The program has no dependencies, never opens a network connection, never changes the file it reads, and will not replace an existing file unless you pass `--force`. An output can never be a file being read, also through a symbolic link or a hard link to it. A settings file cannot make it write, and `init` writes one only when you pass `--out`. An ignore list is only read, and `explain` only prints. An .xlsx file is unpacked in memory, within fixed size limits. Tests enforce each of these. See [SECURITY.md](SECURITY.md).
+Your file stays on your machine. The program has no dependencies, never opens a network connection, never changes the file it reads, and will not replace an existing file unless you pass `--force`. An output can never be a file being read, also through a symbolic link or a hard link to it. A settings file cannot make it write, and `init` writes one only when you pass `--out`. An ignore list and a baseline are only read, a saved baseline holds hashes and no records, and `explain` only prints. An .xlsx file is unpacked in memory, within fixed size limits. Tests enforce each of these. See [SECURITY.md](SECURITY.md).
 
 ## Development
 
