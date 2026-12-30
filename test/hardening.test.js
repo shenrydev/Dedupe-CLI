@@ -279,3 +279,67 @@ test("a column named by a header that looks like a numbered copy is the right co
   assert.deepEqual(json.matchedOn, { email: "Email (2)" });
   assert.equal(json.groups, 1);
 });
+
+// One website on every row.
+function commonFile(dir, name, rows, sites) {
+  const lines = ["Account ID,Account Name,Website"];
+  for (let i = 0; i < rows; i++) lines.push(`A${i},Company ${i} Holdings,site${i % (sites || 1)}.example`);
+  return write(dir, name, lines);
+}
+
+test("--max-shared has a top value the matcher can hold, and a larger one is refused", (t) => {
+  const dir = tempDir(t);
+  const file = commonFile(dir, "common.csv", 60);
+  ["2001", "10000", "999999999999"].forEach((value) => {
+    ["audit", "explain", "clean", "trend", "check"].forEach((command) => {
+      const argv =
+        command === "explain" ? [command, file, "--row", "2"] : command === "clean" ? [command, file, "--out", path.join(dir, "o.csv")] : command === "audit" ? [command, file] : [command, file, file];
+      const result = dedupe(...argv, "--max-shared", value);
+      assert.equal(result.code, 2, command);
+      assert.match(result.err, /^--max-shared must be 2,000 or less\./);
+      assert.equal(result.out, "");
+    });
+  });
+  assert.equal(fs.existsSync(path.join(dir, "o.csv")), false);
+  // The top value itself works.
+  const top = dedupe("audit", file, "--max-shared", "2000", "--limit", "0");
+  assert.equal(top.code, 0, top.err);
+  assert.match(top.out, /Duplicate groups: 1 \(0 strong, 1 to review\)/);
+});
+
+test("the hint about a value that is too common never advises a number over the top value", (t) => {
+  const dir = tempDir(t);
+  const small = dedupe("audit", commonFile(dir, "small.csv", 60));
+  assert.match(small.out, /Ignored as too common: same website "site0\.example" is on 60 records\. Set --max-shared to 60 or more to include it\./);
+  const large = dedupe("audit", commonFile(dir, "large.csv", 2500));
+  assert.match(
+    large.out,
+    /Ignored as too common: same website "site0\.example" is on 2,500 records\. That is more than --max-shared can be \(2,000\), so it cannot link records\./,
+  );
+  assert.doesNotMatch(large.out, /Raise --max-shared|or more to include it/);
+});
+
+test("a settings file from an earlier version with a larger maxShared still runs, at the top value", (t) => {
+  const dir = tempDir(t);
+  const file = commonFile(dir, "common.csv", 60);
+  const settings = path.join(dir, "settings.json");
+  fs.writeFileSync(settings, JSON.stringify({ maxShared: 10000 }));
+  const result = dedupe("audit", file, "--config", settings, "--json");
+  assert.equal(result.code, 0, result.err);
+  assert.equal(JSON.parse(result.out).groups, 1);
+  assert.match(result.err, /^The settings file asks for maxShared 10,000\. The most it can be is 2,000, so 2,000 is used\.$/);
+  // Typed on the command line it is refused, also next to the settings file.
+  assert.equal(dedupe("audit", file, "--config", settings, "--max-shared", "10000").code, 2);
+  assert.equal(dedupe("audit", file, "--config", settings, "--max-shared", "30").code, 0);
+});
+
+test("more shared values than the matcher can hold is exit 2 with a way forward, not a crash", (t) => {
+  const dir = tempDir(t);
+  // Ten websites, each on 2,000 records: about 20 million pairs of records.
+  const file = commonFile(dir, "many.csv", 20000, 10);
+  const out = path.join(dir, "groups.csv");
+  const result = dedupe("audit", file, "--max-shared", "2000", "--out", out, "--fail-on-duplicates");
+  assert.equal(result.code, 2);
+  assert.match(result.err, /^Too many records share a value for the matcher to hold every pair of them\. .*Lower --max-shared \(it is 2,000\).*--ignore-values.*Nothing was written\.$/);
+  assert.equal(fs.existsSync(out), false);
+});
