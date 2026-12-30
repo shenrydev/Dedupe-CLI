@@ -26,6 +26,7 @@ const INTENDED = [
   "lib/keys.js",
   "lib/match.js",
   "lib/merge.js",
+  "lib/plan.js",
   "lib/report.js",
   "lib/xlsx.js",
   "package.json",
