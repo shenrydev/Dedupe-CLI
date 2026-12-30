@@ -273,7 +273,7 @@ test("the plan works with --baseline and --decisions, and holds the groups the r
 test("the JSON result counts what the plan holds", (t) => {
   const target = path.join(tempDir(t), "plan.csv");
   const json = JSON.parse(dedupe("audit", sample, ...ID, "--keep", "newest", "--merge-plan", target, "--json").out);
-  assert.deepEqual(json.mergePlan, { out: target, groups: 7, rows: 11, fills: 2, conflicts: 6, replaced: 0, groupsWithConflicts: 3, groupsWithNothing: 3 });
+  assert.deepEqual(json.mergePlan, { out: target, groups: 7, rows: 11, fills: 2, conflicts: 6, replaced: 0, groupsWithConflicts: 3, groupsWithNothing: 3, rulesNotSettled: 0 });
   assert.equal(JSON.parse(dedupe("audit", sample, "--json").out).mergePlan, undefined);
 });
 

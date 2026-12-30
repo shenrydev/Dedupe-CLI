@@ -112,10 +112,13 @@ test("newest and oldest take the value from the record with that date", () => {
   const oldest = withRule("oldest", kept, others);
   assert.equal(oldest.row[1], "Denver");
   assert.equal(oldest.settled[0].from, 0);
-  // A record with a date that cannot be read is passed over.
+  // A record with a date that cannot be read may be the oldest, so it is not
+  // passed over: the rule settles nothing, and the row is named.
   const unread = withRule("oldest", kept, [["Acme", "Denver", "long ago"]]);
   assert.equal(unread.row[1], "Tampa");
-  assert.deepEqual(unread.settled, [{ column: 1, rule: "oldest", from: -1, value: "Tampa", replaced: "" }]);
+  assert.deepEqual(unread.settled, []);
+  assert.deepEqual(unread.unread, [{ column: 1, rule: "oldest", from: [0] }]);
+  assert.deepEqual(unread.conflicts.filter((conflict) => conflict.column === 1), [{ column: 1, from: 0, kept: "Tampa", other: "Denver" }]);
 });
 
 test("newest and oldest do not settle a column when no date can be read", () => {
