@@ -1,0 +1,16 @@
+{
+  "format": "dedupe-baseline",
+  "version": 1,
+  "hash": "sha256",
+  "keyedBy": "id",
+  "members": "record",
+  "sources": 1,
+  "groups": [
+    "09f0420ce2b51d19373c7dcd58bc9706af66a67d18de5fc93cc6027c008596a7",
+    "0f6cce2cf1c39c89fc38bf4056fe08d6c12ddc712e694f9d6041ec86b103b44f",
+    "13756fd61f86f0b04d7fcb754fbbc6ae57502f3c06d8f64706f4aed117f113fd",
+    "3589982b81eb151f0ba66798c438d54f9e50f615ff4cd407fd05bb9ff5cb9059",
+    "79d3f021632cee4639985511197ba82c27d13d34889aabe94872f8432e784ebe",
+    "a2078e4c7c81bfed11e931b37cce3cec72bd413a1e9c0370bf73da5974a1f03e"
+  ]
+}
