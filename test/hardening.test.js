@@ -159,3 +159,42 @@ test("no unexpected error can end the program with code 1 or a stack trace", (t)
   // The same run without the break still works.
   assert.equal(spawnSync(process.execPath, [bin, "audit", sample, "--json", "--fail-on-duplicates"], { encoding: "utf8" }).status, 1);
 });
+
+test("health on a file with 200,000 columns does not overflow the stack", (t) => {
+  const dir = tempDir(t);
+  const headers = [];
+  for (let i = 0; i < 200000; i++) headers.push("c" + i);
+  const file = write(dir, "wide.csv", [headers.join(","), headers.map(() => "1").join(",")]);
+  const result = dedupe("health", file);
+  assert.equal(result.code, 0, result.err);
+  assert.equal(result.out.split("\n").filter((line) => /^c\d+ /.test(line)).length, 200000);
+  assert.match(result.out, /^c199999\s+100\.0%/m);
+});
+
+test("listing 140,000 groups from two files does not overflow the stack", (t) => {
+  const dir = tempDir(t);
+  const lines = ["Name,Email"];
+  for (let i = 0; i < 140000; i++) lines.push(`Person ${i},p${i}@many.example`);
+  const first = write(dir, "first.csv", lines);
+  const second = write(dir, "second.csv", lines);
+  const result = dedupe("audit", first, second, "--name", "none", "--limit", "200000");
+  assert.equal(result.code, 0, result.err);
+  assert.match(result.out, /Duplicate groups: 140,000 \(140,000 strong, 0 to review\)/);
+  assert.match(result.out, /^Group 140000\. Strong match\. 2 records$/m);
+  // Every line of a group starts its record at the same place.
+  assert.match(result.out, /^ {2}first\.csv row 140001 {2}keep {3}p139999@many\.example$/m);
+  assert.match(result.out, /^ {2}second\.csv row 2 {6}merge {2}p0@many\.example$/m);
+});
+
+test("a keep rule over a group of 150,000 records does not overflow the stack", () => {
+  const merge = require("../lib/merge.js");
+  const others = [];
+  for (let i = 0; i < 150000; i++) others.push(["x" + i, "2026-01-01"]);
+  others[77] = ["the longest value of them all", "2026-06-01"];
+  ["longest", "newest"].forEach((rule) => {
+    const merged = merge.mergeRows(["kept", "2025-01-01"], others, { prefer: new Map([[0, rule]]), dateColumn: 1 });
+    assert.equal(merged.row[0], "the longest value of them all", rule);
+  });
+  const oldest = merge.mergeRows(["", "2027-01-01"], others.concat([["first of all", "2020-01-01"]]), { prefer: new Map([[0, "oldest"]]), dateColumn: 1 });
+  assert.equal(oldest.row[0], "first of all");
+});
