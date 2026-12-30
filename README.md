@@ -4,7 +4,7 @@
 
 Find duplicate records in a CRM export from the command line.
 
-Point it at a CSV or .xlsx file of accounts, contacts or leads. It tells you which records are the same company or person, which one to keep, and which rows of a new list you already have. It can merge the duplicates into a cleaned copy, apply the decisions you made in a review, save a merge map of record IDs for a bulk merge in your CRM, compare this week's export with last week's, and write a report you can send to someone. It can explain why one record was matched, leave out values you list as never meaning a match, and print an audit as Markdown to paste into a ticket. It can stop a scheduled job when too large a share of the records are duplicates, print only the largest groups, and keep a baseline so a scheduled run reports only the duplicates that are new. It runs on your machine, has no dependencies, and sends nothing anywhere.
+Point it at a CSV or .xlsx file of accounts, contacts or leads. It tells you which records are the same company or person, which one to keep, and which rows of a new list you already have. It can merge the duplicates into a cleaned copy, apply the decisions you made in a review, save a merge map of record IDs for a bulk merge in your CRM, save a merge plan that says which record to keep and why and what each column would take, compare this week's export with last week's, and write a report you can send to someone. It can explain why one record was matched, leave out values you list as never meaning a match, print an audit as Markdown to paste into a ticket, and print one JSON object per duplicate group on each line for a pipeline. It can stop a scheduled job when too large a share of the records are duplicates, print only the largest groups, and keep a baseline so a scheduled run reports only the duplicates that are new. It runs on your machine, has no dependencies, and sends nothing anywhere.
 
 It uses the same matching engine as the [CRM Dedupe Auditor](https://github.com/shenrydev/crm-dedupe-auditor), which does this in a browser. Use the browser tool for a one-off look. Use this when the file is large, when you want it in a script, or when you want a cleaned file out the other end.
 
@@ -469,6 +469,65 @@ Saved the merge map to merge-map.csv: 7 rows, one for each record that would be 
 - The winner is the record `--keep` picks. Use the same `--keep` rule when you make the map and when you merge.
 - The tool does not merge anything in your CRM. It writes the list. You load it with your CRM's own bulk merge or import tool, after you have read it.
 
+## Merge plan: which record to keep, and what each column would take
+
+A merge map says which record goes into which. A merge plan says what the merge would do before anyone does it: the record to keep in each group and the reason, the empty cells that would be filled and from which row, and the cells where two records hold different values.
+
+```bash
+dedupe audit sample/accounts.csv --id "Account ID" --keep newest --merge-plan merge-plan.csv
+```
+
+```
+Saved the merge plan to merge-plan.csv: 7 groups, 2 empty cells to fill on kept records, 6 conflicts to settle by hand.
+It is a plan. Nothing was merged, and the file you read was not changed.
+```
+
+The first rows of `merge-plan.csv` from that run:
+
+```
+Group,Group key,Match,Records,Keep row,Keep ID,Why kept,Merge rows,Field,Action,Kept value,Planned value,From row,From ID,Rule,Conflict,Other values
+1,g-04c7cf5487efd667,Strong match,2,4,A-1003,Newest date in Created Date: 2022-04-06,2,Billing Email,Fill,,billing@harborpine.example,2,A-1001,,No,
+2,g-3ca1da095eeacb9f,Strong match,2,5,A-1004,Newest date in Created Date: 2023-09-17,8,,None,,,,,,No,
+3,g-1627e3c3111833c1,Strong match,2,6,A-1005,Newest date in Created Date: 2024-02-28,11,,None,,,,,,No,
+4,g-fdb89b2a1c0dc8a3,Strong match,2,16,A-1015,Newest date in Created Date: 2022-04-26,7,Phone,Keep,555-010-0199,555-010-0199,,,,Yes,row 7: 555-010-0106
+4,g-fdb89b2a1c0dc8a3,Strong match,2,16,A-1015,Newest date in Created Date: 2022-04-26,7,Billing Email,Fill,,hello@quillledger.example,7,A-1006,,No,
+```
+
+The file has one row for each column of a group where a merge would do something. A group where it would do nothing has one row with the action "None", so every group is in the file.
+
+| Column | What it holds |
+|---|---|
+| Group, Group key, Match | The group's number and key, as in the groups file from `--out`, and "Strong match" or "Needs review". |
+| Records | How many records are in the group. |
+| Keep row, Keep ID | The record to keep: its row in the file, and its ID when you name `--id`. |
+| Why kept | The step of the rule that decided, in words. See below. |
+| Merge rows | The rows that would be merged into the kept record. |
+| Field | The column this row of the plan is about. |
+| Action | `Fill`: the kept record's cell is empty and takes a value from another row. `Keep`: the kept record's value stays, and other rows hold something else. `Replace`: a keep rule chose another row's value over the kept one. `None`: nothing to do. |
+| Kept value, Planned value | What the kept record holds now, and what it would hold after the merge. |
+| From row, From ID | The row the planned value comes from. Empty when it is the kept record's own. |
+| Rule | The keep rule from `--prefer` that chose the value, when one did. |
+| Conflict | `Yes` when two different real values are left for a person to settle. Otherwise `No`. |
+| Other values | The different values on the other rows, each with its row. |
+
+How the record to keep is chosen. It is the rule you give with `--keep`, and "Why kept" names the step that decided:
+
+1. `--keep complete`, the default: the record with the most filled cells. A filler such as N/A does not count as filled. Example: `Most filled cells: 7 of 7`.
+2. `--keep newest` or `--keep oldest`: the record with the newest or oldest date that can be read in the date column, which is guessed from the headers or named with `--date-column`. Example: `Newest date in Created Date: 2022-04-06`. When no date in the group can be read, it falls back to step 1 and says so.
+3. A tie at any step goes to the record that comes first in the file, and the reason names the rows it tied with. Example: `Tied on filled cells (7 of 7) with row 22. First in the file`.
+
+How each column is planned:
+
+- An empty cell on the kept record, or a filler such as N/A, takes the first real value in the other rows, in file order.
+- Where the kept record has a real value and another row has a different one, the kept value stays and the row says `Yes` under "Conflict". A phone number, website, email or name typed two ways is the same value, not a conflict.
+- The `--id` column is never filled or compared, and neither is the date column that chose the record to keep.
+- `--prefer <column>=<rule>` works here as it does with `clean --merge`, and so do keep rules in a settings file. A column a rule settles is not a conflict, and "Rule" names the rule.
+- The plan is worked out by the code `clean --merge` runs, so with the same options the two agree. In the run above, `clean --merge --include-possible --keep newest --id "Account ID"` fills the same 2 cells and counts the same 6 conflicts.
+- `--merge-plan` works with `audit`, on one file. It holds every group the run reports, strong or not: groups skipped with `--decisions` and groups known from `--baseline` are not in it. `--top` and `--limit` do not shorten it.
+- It only writes the plan. The file you read is never changed, nothing is merged, and no record in your CRM is touched. Like every saved file, it is never written over a file being read, never replaces a file without `--force`, and cannot be named in a settings file.
+- In `--json` the counts are under `mergePlan`: `"groups": 7, "rows": 11, "fills": 2, "conflicts": 6, "replaced": 0, "groupsWithConflicts": 3, "groupsWithNothing": 3` for the run above.
+- As in every saved CSV, a cell that starts with `=`, `+`, `-` or `@` gets a leading `'`.
+
 ## Keep rules per column
 
 `--keep` picks one whole record. `--prefer` chooses the value for one column across the whole group. It works with `clean --merge` and `apply --merge`.
@@ -611,6 +670,63 @@ dedupe trend last-week.csv this-week.csv --id "Account ID" --report trend.md
 - In Markdown, every value from your file is escaped: pipes, backticks, brackets, angle brackets, `#`, emphasis marks and backslashes. Line breaks inside a cell become spaces. A cell cannot break a table, start a heading, or add a link, an image or HTML.
 - A report is written the same guarded way as every other output: never over a file being read, also through a symbolic link or a hard link to it, never over an existing file without `--force`, and readable only by your user account.
 
+## JSON Lines: one group per line for a pipeline
+
+`--format jsonl` prints one JSON object for each duplicate group, one on each line, and nothing else. A program can read the groups one at a time without loading one large document.
+
+```bash
+dedupe audit sample/accounts.csv --id "Account ID" --format jsonl
+```
+
+That run prints 7 lines. The sixth, with line breaks added here so it can be read:
+
+```json
+{"group":6,"key":"g-2b70537e0b338e8b","confidence":"review","size":2,
+ "reasons":[{"type":"website","label":"Same website","value":"lanternfish.example","count":2}],
+ "keep":{"file":"sample/accounts.csv","sheet":null,"row":12,"id":"A-1011"},
+ "records":[
+  {"file":"sample/accounts.csv","sheet":null,"row":12,"id":"A-1011","action":"keep",
+   "fields":{"Account ID":"A-1011","Account Name":"Lanternfish Media","Website":"lanternfish.example","Phone":"555-010-0111","Billing Email":"team@lanternfish.example","City":"Chicago","Created Date":"2024-08-10"}},
+  {"file":"sample/accounts.csv","sheet":null,"row":20,"id":"A-1019","action":"merge",
+   "fields":{"Account ID":"A-1019","Account Name":"Lantern Fish Media","Website":"lanternfish.example","Phone":"","Billing Email":"","City":"Chicago","Created Date":"2020-12-14"}}]}
+```
+
+The keys are the same on every line, in this order, whatever the options. A key with nothing to say holds `null`.
+
+| Key | Value |
+|---|---|
+| `group` | The group's number in the full list, counted from 1. The same number as in the file saved with `--out`. |
+| `key` | The group key, as in `--json` and in a saved groups file. |
+| `confidence` | `"strong"` or `"review"`. |
+| `size` | How many records are in the group. |
+| `reasons` | Why the records matched: a list of `{ "type", "label", "value", "count" }`. `value` is the cleaned value they share and `count` is how many records share it. |
+| `keep` | The record to keep: `{ "file", "sheet", "row", "id" }`. |
+| `records` | Every record in the group, in file order: `{ "file", "sheet", "row", "id", "action", "fields" }`. |
+
+In `keep` and in each record:
+
+| Key | Value |
+|---|---|
+| `file` | The file the record is in, as you named it. `"standard input"` for `-`. |
+| `sheet` | The sheet of an .xlsx file, or `null` for CSV. |
+| `row` | The record's row in its file. Row 1 holds the column names, so the first record is row 2. |
+| `id` | The value in the `--id` column, or `null` without `--id`. |
+| `action` | Records only: `"keep"` for the record to keep, `"merge"` for the others. One record in each group says `"keep"`. |
+| `fields` | Records only: every column of the record, by column name, as text exactly as in the file. |
+
+- Later versions may add keys. They will not rename or remove these.
+- Every group is printed. `--limit` does not apply. `--top <n>` prints the n largest groups. `--baseline` leaves only the new groups, and groups skipped with `--decisions` are not printed.
+- A file with no duplicates prints nothing.
+- The exit codes do not change: 0, 1 with `--fail-on-duplicates`, 2 when the run could not start, 3 with `--fail-over`. On code 2 the message is on standard error and no line is printed.
+- With `--out <file>` the lines are saved to that file in place of the CSV groups file, and the usual text result is printed. The file ends each line with a line feed and never starts with a byte order mark. It is written like every other output: never over a file being read, and not over an existing file without `--force`. A JSON Lines file has no Decision column, so use the CSV groups file for a review.
+- Each line is plain JSON. Line breaks and control characters inside a cell are written as escapes, so one group is always one line and nothing in a cell can reach a terminal. A JSON reader gives back the cell exactly as it was.
+- JSON is not a spreadsheet format, so cells are not given the leading `'` that saved CSV files get. Do not paste values from it into a spreadsheet without care.
+- For the totals of the run, such as the share of records in a group, use `--json`. `--format jsonl` and `--json` cannot be used together, and `--format jsonl` works with `audit` only.
+
+```bash
+dedupe audit accounts.csv --id "Account ID" --format jsonl --fail-on-duplicates > groups.jsonl
+```
+
 ## The largest groups
 
 ```bash
@@ -685,6 +801,7 @@ That run exits with code 1, because two groups are new. Without the baseline the
 - To roll the baseline forward, give both options with two different names: `--baseline baseline.json --write-baseline next.json`. The new file holds the new and the known groups. The file being read is never written over, with or without `--force`.
 - With several files in one run, a record is told apart by the place of its file in the command as well: the first file, the second file and so on. So the same ID in two files is two different records, and a group in one file is never taken for a group in another. Give the same files in the same order on every run. In another order the groups look new and the old ones look resolved. A baseline is refused when it was saved from another number of files than the run reads. Renaming a file changes nothing, because no file name goes into a fingerprint.
 - The file says how it was saved: `"members": "record"` and `"sources": 1` from one file, `"members": "file-and-record"` and `"sources"` with the number of files from several. A baseline without those two entries is refused. That includes one saved by an earlier build of this version, before they were added. Save a new one with `--write-baseline`.
+- An ID tells a record apart only when it is a real value on one row of its file. A record whose ID cell is empty, holds a filler such as N/A, or holds an ID that is also on another row goes by its cleaned values, so two different groups never share a fingerprint or a group key. The audit prints how many records that is, and `--json` has it as `idsNotUsed`.
 - Use the same `--id` and the same matching options on every run. A baseline saved with `--id` is refused without it, and the other way round, because every group would look new. Name the ID column when you have one: a group then keeps its fingerprint when a record is edited.
 - A group that gains or loses a record gets a new fingerprint, so it counts as one resolved group and one new group, as in `trend`.
 - A group skipped with `--decisions` is not new, not known and not resolved. `--write-baseline` saves the groups the run reports, so skipped groups are not in it.
@@ -769,7 +886,7 @@ Each record is reduced to a few cleaned-up signals. Records that share a signal 
 
 A group is a **strong match** when its records share an email, or two of them agree on two different kinds of signal, and every record in the group is tied in that way. A chain of single shared values, such as a name shared with one record and a phone shared with another, needs review. A group that shares only one name, website, phone or address **needs review**, because two real companies can share a switchboard number, a parent company's website or a building.
 
-Values such as "N/A" and "unknown" are never treated as a match. A value shared by more than 25 records is treated as a default and ignored. Change that with `--max-shared`.
+Values such as "N/A" and "unknown" are never treated as a match. A value shared by more than 25 records is treated as a default and ignored. Change that with `--max-shared`, up to 2,000.
 
 ## Choosing columns
 
@@ -804,6 +921,7 @@ dedupe audit accounts.csv --id "Account ID" --baseline baseline.json --fail-on-d
 ```
 
 - `--json` prints the full result as JSON on standard output. Each group has its `key`.
+- `--format jsonl` prints one JSON object for each group on its own line. See [JSON Lines](#json-lines-one-group-per-line-for-a-pipeline).
 - `--fail-on-duplicates` exits with code 1 when duplicates are found, so a pipeline can stop an import. On `trend`, and on `audit` with `--baseline`, it exits with code 1 only when there are new groups.
 - `--fail-over <percent>` is for `audit`. It exits with code 3 when the share of records in a duplicate group is above the percent you give, so a scheduled job or a CI step can let a few duplicates pass and stop on a dirty export. A share equal to the percent passes. `--fail-over 0` stops on any duplicate.
 - The percent is a number from 0 to 100, with up to four decimal places, such as `5` or `2.5`, and no percent sign. Anything else is refused with code 2. It cannot be set in a settings file.
@@ -815,7 +933,7 @@ dedupe audit accounts.csv --id "Account ID" --baseline baseline.json --fail-on-d
 |---|---|
 | `0` | Done. |
 | `1` | Duplicates, or new groups on `trend` and on `audit` with `--baseline`, were found and `--fail-on-duplicates` was given. |
-| `2` | Could not run: a wrong option, a file that cannot be read, a baseline that cannot be used, or an output that was refused. |
+| `2` | Could not run: a wrong option, a file that is missing or cannot be read, a baseline that cannot be used, an output that was refused, more shared values than the matcher can hold, or an error the program did not expect. |
 | `3` | The share of records in duplicate groups is over `--fail-over`. |
 
 A step in a shell script that stops on a dirty export and tells the two failures apart:
@@ -826,6 +944,8 @@ code=$?
 if [ "$code" -eq 3 ]; then echo "Too many duplicates. Clean the export first."; exit 1; fi
 if [ "$code" -ne 0 ]; then echo "The audit could not run."; exit 1; fi
 ```
+
+Code 1 only ever means that duplicates were found. A file that is there but cannot be opened, and any error the program did not expect, give code 2 and one line on standard error.
 
 Run `dedupe --help` for every option.
 
@@ -838,7 +958,7 @@ Run `dedupe --help` for every option.
 | `--address`, `--city`, `--postal <column>` | all | Street address, city and postal code columns. |
 | `--close-names` | audit, clean, apply, trend, explain | Also link names one typed character apart. |
 | `--email-domains` | audit, check, clean, apply, trend, explain | Also link records whose emails share a company domain. |
-| `--max-shared <n>` | all but health | Ignore a value shared by more than n records. Default 25. |
+| `--max-shared <n>` | all but health | Ignore a value shared by more than n records. Default 25, at most 2,000. |
 | `--ignore-values <file>` | audit, check, clean, apply, trend, explain | A text file with one value on each line that never links records. Limit 1 MB. |
 | `--id <column>` | audit, clean, apply, trend, init, explain | The record ID column, for stable group keys and for the merge map. With `explain`, the column `--record` is looked up in. |
 | `--row <n>` | explain | The record to explain, by its row in the file. The first record is row 2. |
@@ -848,17 +968,18 @@ Run `dedupe --help` for every option.
 | `--write-baseline <file.json>` | audit | Save a baseline of the groups found: one SHA-256 fingerprint for each group and no record values. |
 | `--keep <rule>` | audit, clean, apply, trend | `complete` (default), `oldest` or `newest`. |
 | `--date-column <column>` | audit, clean, apply, trend, init | Date column for `oldest` and `newest`. |
-| `--prefer <column>=<rule>` | clean, apply | With `--merge`, choose one column's value by a rule: `kept`, `longest`, `newest`, `oldest`, `most-common` or `filled-first`. Once per column. |
+| `--prefer <column>=<rule>` | clean, apply, audit | With `--merge`, or on `audit` with `--merge-plan`, choose one column's value by a rule: `kept`, `longest`, `newest`, `oldest`, `most-common` or `filled-first`. Once per column. |
 | `--by <column>` | audit | Breakdown of duplicates by the values of a column. |
 | `--out <file>` | audit, check, clean, apply, init | Save the groups, the checked list, the cleaned copy, or the settings file. |
 | `--removed <file>` | clean, apply | Also save the rows that were removed. |
 | `--merge-map <file>` | audit, clean, apply | Save winner and loser record IDs for a bulk merge. Needs `--id`. |
+| `--merge-plan <file>` | audit | Save a plan for a merge: the record to keep in each group and why, and what each column would take. Changes nothing. |
 | `--merge` | clean, apply | Fill empty cells on the kept record from the rows it replaces. |
 | `--include-possible` | clean | Also remove rows from groups that need review. |
 | `--new-only` | check | With `--out`, save only the rows that are not in the CRM file. |
 | `--report <file>` | audit, trend | Save a `.md` or `.html` report. |
 | `--json` | all | Print the result as JSON. |
-| `--format <text or markdown>` | audit, health | `markdown` prints the result as a Markdown report. `text` is the default. |
+| `--format <text, markdown or jsonl>` | audit, health | `markdown` prints the result as a Markdown report. `jsonl`, on `audit`, prints one JSON object for each group on its own line. `text` is the default. |
 | `--limit <n>` | audit, check, trend | Groups or rows to print, and groups in a report. Default 10. |
 | `--top <n>` | audit | Print only the n largest groups, with a line saying how many were left out. Also in `--json`, Markdown and a saved report. Used in place of `--limit`. |
 | `--bom` | audit, check, clean, apply | Start saved CSV files with a byte order mark so accents open correctly in spreadsheet programs. The earlier name, `--excel`, still works. |
@@ -872,18 +993,22 @@ Run `dedupe --help` for every option.
 ## Limits
 
 - Files up to 200 MB and 1,000,000 records each. Raise the record limit with `--max-rows`. A 200,000 record CSV file takes about 3 seconds. The same records as .xlsx take about 4 seconds.
+- `--max-shared` can be at most 2,000. The matcher keeps one entry for every pair of records that share a name, website, phone, person or address, and it can hold 16,777,216 of them. One value on 2,000 records is 1,999,000 pairs. Measured on made-up files: one website on 2,000 records ran in under a second, eight websites on 2,000 records each took about 7 seconds, and ten were too many. A run that would go over stops with code 2 and says to lower `--max-shared` or to list the common values with `--ignore-values`. A larger `maxShared` in a settings file from an earlier version is read as 2,000, with a line on standard error.
+- A column name that appears twice gets a number: `Email`, `Email (2)`. A header that is unique as typed keeps its name, so `A, A, A (2)` is read as `A`, `A (3)`, `A (2)`.
+- Every output's folder has to exist and take a new file. That is checked for all outputs before the first one is written, so a run that cannot save everything saves nothing.
 - CSV files, comma, semicolon or tab separated, and .xlsx files. Old .xls files and password protected workbooks are not read. Save them as .xlsx or CSV.
 - An .xlsx file may unpack to at most 400 MB and hold at most 50 million cells. Larger sheets are refused. Save those as CSV.
 - In an .xlsx file, dates are stored as day counts. They are read as those numbers, not as dates, and the number is what you see in a report. If you use `--keep oldest` or `--keep newest`, export as CSV so the dates are text.
 - In an .xlsx file, a formula cell gives the value that was saved with it. Formulas are not calculated. Cell styles and number formats are ignored.
 - Blank rows are skipped in both formats. Row numbers in a report count the rows that are not blank, so they match your file when it has no blank rows.
 - It reads exports. It does not connect to your CRM and cannot change it.
-- Saved files are CSV, Markdown or HTML. It does not write .xlsx.
+- Saved files are CSV, Markdown, HTML, JSON or JSON Lines. It does not write .xlsx.
 - `apply` acts on group keys. A key changes when a group gains or loses a record, when a record's ID changes, or, without `--id`, when a matched value is edited. A decision on a group that has changed since the review is not used, and the group is counted as undecided.
 - `apply` takes the record to keep from `--keep`, not from the decisions file. It cannot tell whether the "Decision" column was filled in by a person.
 - `clean` and `apply` work on one file. `--merge` fills empty cells and keeps the kept record's value where rows disagree. It does not combine two values into one.
 - A keep rule from `--prefer` picks one existing value for a column. It does not combine values, and it leaves a tie between two different values as a conflict. `newest` and `oldest` need dates that can be read as text, so the note above about dates in .xlsx files applies.
 - A merge map is a list for you to load. The tool never merges, deletes or changes a record in your CRM, and it does not know your CRM's import format, so you may have to rename the columns. It covers one file, and it leaves out any merge it cannot name safely by ID.
+- A merge plan is a list of suggestions worked out from the export as it was read. It does not know what your CRM does with each field in a merge, and it is out of date once the records change. It covers one file.
 - In a merge map, as in every saved CSV, an ID that starts with `=`, `+`, `-` or `@` gets a leading `'`. Remove it before you load the file anywhere that would keep it.
 - `init` guesses columns from the header row, the same way the other commands do. It reads the values only to list possible ID columns and to flag doubtful guesses. Those flags are hints from simple counts, and a column with no flag can still be the wrong one. It does not choose `--keep`, `--close-names` or any other matching rule for you.
 - `init` saves the guessed date column as `dateColumn`. With a date column set, `clean --merge` leaves that column alone on the kept record, as it does with `--keep oldest` and `--keep newest`.
@@ -896,7 +1021,7 @@ Run `dedupe --help` for every option.
 
 ## Security
 
-Your file stays on your machine. The program has no dependencies, never opens a network connection, never changes the file it reads, and will not replace an existing file unless you pass `--force`. An output can never be a file being read, also through a symbolic link or a hard link to it. A settings file cannot make it write, and `init` writes one only when you pass `--out`. An ignore list and a baseline are only read, a saved baseline holds hashes and no records, and `explain` only prints. An .xlsx file is unpacked in memory, within fixed size limits. Tests enforce each of these. See [SECURITY.md](SECURITY.md).
+Your file stays on your machine. The program has no dependencies, never opens a network connection, never changes the file it reads, never ends with the "duplicates found" code because of an error, and will not replace an existing file unless you pass `--force`. An output can never be a file being read, also through a symbolic link or a hard link to it. A settings file cannot make it write, and `init` writes one only when you pass `--out`. An ignore list and a baseline are only read, a saved baseline holds hashes and no records, a merge plan merges nothing, and `explain` only prints. An .xlsx file is unpacked in memory, within fixed size limits. Tests enforce each of these. See [SECURITY.md](SECURITY.md).
 
 ## Development
 
@@ -940,6 +1065,10 @@ This is one of a series of open source tools. Each one is free, has no signup, a
 | [ICP Account Scorer](https://seankhenry.com/tools/icp-account-scorer) | Scores every account in a CSV from 0 to 100 against your ideal customer profile, with a tier and the reasons. The default mode runs in the browser and makes no network request. | [Source](https://github.com/shenrydev/ICP-account-scorer) |
 | [Reverse Funnel Calculator](https://seankhenry.com/tools/reverse-funnel-calculator) | Works backwards from a revenue target to the deals, meetings and leads it takes, and the latest date each must exist. Runs in the browser. | [Source](https://github.com/shenrydev/reverse-funnel-calculator) |
 | [Pipeline Coverage Calculator](https://seankhenry.com/tools/pipeline-coverage-calculator) | Says whether you have enough pipeline to hit the number, and how much more you need if not. Runs in the browser. | [Source](https://github.com/shenrydev/pipeline-coverage-calculator) |
+| [Account Research Brief](https://seankhenry.com/tools/account-research-brief) | Paste what you already have about one account and get a one-page brief with fixed sections, every signal quoted from your own text. Runs in the browser. | [Source](https://github.com/shenrydev/account-research-brief) |
+| [Call Transcript to CRM Notes](https://seankhenry.com/tools/call-transcript-to-crm-notes) | Paste one sales call transcript and get CRM-ready notes with fixed sections, every next step quoted from the transcript. Runs in the browser. | [Source](https://github.com/shenrydev/call-transcript-to-crm-notes) |
+| [Sales Capacity Planner](https://seankhenry.com/tools/sales-capacity-planner) | How many reps you need, hired by when, to hit the number, from your own quota, ramp, attrition and hiring plan. Runs in the browser. | [Source](https://github.com/shenrydev/sales-capacity-planner) |
+| [CAC Payback and LTV Calculator](https://seankhenry.com/tools/cac-payback-ltv-calculator) | What a customer costs to win, how long it takes to earn that back, and what a customer is worth, with the definition used shown. Runs in the browser. | [Source](https://github.com/shenrydev/cac-payback-ltv-calculator) |
 
 Want to help? See [CONTRIBUTING.md](CONTRIBUTING.md).
 

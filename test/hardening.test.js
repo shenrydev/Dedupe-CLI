@@ -211,7 +211,6 @@ test("when one output cannot be written, no output is written", (t) => {
   assert.match(audit.err, /^Cannot write .*r\.md: the folder .*nodir does not exist\. Nothing was written\.$/);
   assert.equal(fs.existsSync(out), false);
   // The same for every command that saves more than one file, whichever output is the bad one.
-  const base = path.join(dir, "base.json");
   [
     ["audit", input, "--id", "1", "--out", out, "--merge-map", missing],
     ["audit", input, "--out", out, "--report", path.join(dir, "r.md"), "--write-baseline", path.join(dir, "nodir", "b.json")],
@@ -223,12 +222,11 @@ test("when one output cannot be written, no output is written", (t) => {
     assert.equal(result.code, 2, argv.join(" "));
     assert.match(result.err, /does not exist\. Nothing was written\.$/);
   });
-  assert.equal(fs.existsSync(base), false);
   // A folder is not a place a file can go, and neither is a path under a file.
   const folder = path.join(dir, "folder");
   fs.mkdirSync(folder);
   [folder, path.join(input, "r.md")].forEach((bad) => {
-    const result = dedupe("audit", input, "--out", out, "--report", bad.endsWith(".md") ? bad : bad, "--force");
+    const result = dedupe("audit", input, "--out", out, "--report", bad, "--force");
     assert.equal(result.code, 2);
     assert.equal(fs.existsSync(out), false);
   });

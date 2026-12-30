@@ -2,6 +2,32 @@
 
 What changed in each version of Dedupe CLI, newest first. Written from the commit history.
 
+## 0.8.0 (2026-12-30)
+
+Added
+
+- `dedupe audit <file> --merge-plan <file.csv>` saves a plan for a merge. For each duplicate group it names the record to keep and the step of the `--keep` rule that decided: the most filled cells, the newest or oldest date in the date column, or first in the file on a tie. For each column where a merge would do something it has one row: an empty cell filled from another row, with that row and its ID, or a kept value that other rows disagree with, flagged as a conflict with the other values shown. It follows `--keep`, `--date-column` and `--prefer`, and is worked out by the code `clean --merge` runs, so the two agree. It only writes the plan: nothing is merged and the file that was read is never changed. `--json` has the counts under `mergePlan`.
+- `dedupe audit <file> --format jsonl` prints one JSON object for each duplicate group, one on each line, and nothing else, for a pipeline. The keys are fixed and listed in the README: `group`, `key`, `confidence`, `size`, `reasons`, `keep` and `records`. With `--out` the lines are saved to that file through the checked writer. The exit codes are unchanged.
+- `--prefer` now also works on `audit`, with `--merge-plan` only.
+- The audit prints how many records hold a filler or a repeated ID, and `--json` has it as `idsNotUsed` when `--id` is given.
+
+Fixed
+
+- A filler such as N/A in the `--id` column, or one ID on more than one row, made different duplicate groups get the same baseline fingerprint and the same group key. A new group was then reported as known, so `--baseline --fail-on-duplicates` let it through, and a "not a duplicate" decision on one group skipped the other. Such an ID is now treated as no ID, and the record goes by its cleaned values, as in the merge map.
+- An input that exists but cannot be read ended with a stack trace and code 1, which means "duplicates found". It now ends with code 2 and one line. Any error the program does not expect is caught at the top and ends with code 2 and one line as well.
+- `--max-shared` above what the matcher can hold ended with "Map maximum size exceeded" and code 1. It is now refused above 2,000 with code 2. A run that still shares too many values stops with code 2 and says to lower `--max-shared` or to use `--ignore-values`. The hint about a value that is too common no longer advises a number over 2,000.
+- `dedupe health` on a file with 200,000 columns, and a listing of about 140,000 groups from several files, overflowed the stack. So could a keep rule over a very large group.
+- With two outputs, a second one in a folder that does not exist was found only after the first was written. The folder of every output is now checked before the first write, so nothing is written.
+- Headers `A, A, A (2)` were read as `A, A (2), A (2)`. They are now `A, A (3), A (2)`: a header that is unique as typed keeps its name.
+
+Changed
+
+- What changes for files with filler or repeated IDs: the group keys and baseline fingerprints of groups that hold such a record are different from 0.7.0. With an old baseline those groups show once as new, and the old entries as resolved. Save a new baseline with `--write-baseline`. A "not a duplicate" decision on such a group has to be marked again. Files whose IDs are real and on one row each are not affected: their keys and fingerprints are the same as in 0.7.0, baselines saved by 0.7.0 load and match, and a test holds a 0.7.0 baseline to check it. An ID that is itself a filler word, such as `x` or `test`, is not used as an ID even when it is on one row.
+- A settings file with `maxShared` above 2,000 still runs: 2,000 is used and one line on standard error says so. Typed on the command line, a larger value is refused.
+- A file that cannot be found says "Cannot find". One that is there and cannot be opened says "Cannot read", with the system's error code.
+- `lib/plan.js` is a new file with no file access. `lib/match.js` is unchanged.
+- The README table of the other tools in the series lists every one of them.
+
 ## 0.7.0 (2026-12-29)
 
 Added
