@@ -2,7 +2,21 @@
 "use strict";
 
 const fs = require("node:fs");
-const { run } = require("../lib/cli.js");
+const { run, show } = require("../lib/cli.js");
+
+// The last resort. An error the program did not expect is a fault in the
+// program, not a finding about a file, so it must never end with code 1,
+// which means "duplicates found" to a script. It prints one line, without a
+// stack trace and without control characters, and ends with code 2.
+function stopOn(error) {
+  const name = error && error.name ? error.name : "Error";
+  const message = error && error.message ? error.message : String(error);
+  try {
+    process.stderr.write(`dedupe stopped on an error it did not expect: ${show(`${name}: ${message}`, 300)}. This is a fault in the program, not a result.\n`);
+  } catch {}
+  process.exitCode = 2;
+}
+process.on("uncaughtException", stopOn);
 
 // Piping into a program that stops reading early, such as "head", is not an error.
 process.stdout.on("error", (error) => {
@@ -38,8 +52,12 @@ function readStdin(maxBytes) {
   return Buffer.concat(chunks);
 }
 
-process.exitCode = run(process.argv.slice(2), {
-  out: (line) => process.stdout.write(line + "\n"),
-  err: (line) => process.stderr.write(line + "\n"),
-  stdin: readStdin,
-});
+try {
+  process.exitCode = run(process.argv.slice(2), {
+    out: (line) => process.stdout.write(line + "\n"),
+    err: (line) => process.stderr.write(line + "\n"),
+    stdin: readStdin,
+  });
+} catch (error) {
+  stopOn(error);
+}

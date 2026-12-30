@@ -99,3 +99,63 @@ test("a baseline and group keys from 0.7.0 still match for a file with proper ID
   );
   assert.equal(fs.readdirSync(dir).length, 0);
 });
+
+test("an input that exists but cannot be read is exit 2 with one line, not a crash", (t) => {
+  const dir = tempDir(t);
+  const file = write(dir, "locked.csv", FILLER_BEFORE);
+  const real = fs.readFileSync;
+  t.mock.method(fs, "readFileSync", (target, ...rest) => {
+    if (target === file) throw Object.assign(new Error("EACCES: permission denied, open"), { code: "EACCES" });
+    return real(target, ...rest);
+  });
+  [["audit", file], ["health", file], ["clean", file, "--out", path.join(dir, "out.csv")], ["audit", sample, "--ignore-values", file], ["audit", sample, "--baseline", file]].forEach((argv) => {
+    const result = dedupe(...argv);
+    assert.equal(result.code, 2, argv.join(" "));
+    assert.match(result.err, /^Cannot read .*locked\.csv: EACCES\. Check that you are allowed to read it\.$/);
+    assert.equal(result.out, "");
+  });
+  assert.equal(fs.existsSync(path.join(dir, "out.csv")), false);
+});
+
+const cannotLock = process.platform === "win32" || (typeof process.getuid === "function" && process.getuid() === 0);
+test("a file with no read permission is exit 2", { skip: cannotLock && "needs a system where a file can be made unreadable" }, (t) => {
+  const dir = tempDir(t);
+  const file = write(dir, "locked.csv", FILLER_BEFORE);
+  fs.chmodSync(file, 0o000);
+  let result;
+  try {
+    result = dedupe("audit", file, "--fail-on-duplicates");
+  } finally {
+    fs.chmodSync(file, 0o600);
+  }
+  assert.equal(result.code, 2);
+  assert.match(result.err, /^Cannot read .*locked\.csv: EACCES\./);
+});
+
+test("a path that cannot be looked at says so, and a missing one is still 'cannot find'", (t) => {
+  const dir = tempDir(t);
+  assert.match(dedupe("audit", path.join(dir, "nope.csv")).err, /^Cannot find .*nope\.csv\.$/);
+  // A file used as a folder.
+  const file = write(dir, "plain.csv", FILLER_BEFORE);
+  const result = dedupe("audit", path.join(file, "inside.csv"));
+  assert.equal(result.code, 2);
+  assert.match(result.err, /^Cannot (find|read) /);
+});
+
+test("no unexpected error can end the program with code 1 or a stack trace", (t) => {
+  const { spawnSync } = require("node:child_process");
+  const dir = tempDir(t);
+  // Loaded before the program, this makes a step deep inside it fail in a way nothing expects.
+  const breaker = path.join(dir, "breaker.js");
+  fs.writeFileSync(breaker, 'JSON.stringify = () => { throw new TypeError("something broke\\nsecond line \\u001b[31m"); };\n');
+  const bin = path.join(__dirname, "..", "bin", "dedupe.js");
+  const result = spawnSync(process.execPath, ["-r", breaker, bin, "audit", sample, "--json", "--fail-on-duplicates"], { encoding: "utf8" });
+  assert.equal(result.status, 2);
+  assert.equal(result.stdout, "");
+  const lines = result.stderr.split(/\r?\n/).filter((line) => line !== "");
+  assert.equal(lines.length, 1, result.stderr);
+  assert.match(lines[0], /^dedupe stopped on an error it did not expect: TypeError: something broke second line/);
+  assert.doesNotMatch(result.stderr, /\u001b|\bat\s.*cli\.js/);
+  // The same run without the break still works.
+  assert.equal(spawnSync(process.execPath, [bin, "audit", sample, "--json", "--fail-on-duplicates"], { encoding: "utf8" }).status, 1);
+});
