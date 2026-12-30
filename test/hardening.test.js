@@ -257,3 +257,25 @@ test("an output in a folder that cannot be written to stops the run before the f
   assert.match(result.err, /^Cannot write .*r\.md: the folder .*locked cannot be written to\. Nothing was written\.$/);
   assert.equal(fs.existsSync(out), false);
 });
+
+test("column names stay unique when a header already looks like a numbered copy", () => {
+  const headersOf = (line) => csv.parse(line + "\n1,2,3,4,5,6\n").headers;
+  // A header that is already unique keeps its name, so it can still be named with an option.
+  assert.deepEqual(headersOf("A,A,A (2)").slice(0, 3), ["A", "A (3)", "A (2)"]);
+  assert.deepEqual(headersOf("A (2),A,A").slice(0, 3), ["A (2)", "A", "A (3)"]);
+  assert.deepEqual(headersOf("A,a,A (2),A (3),A").slice(0, 5), ["A", "a (4)", "A (2)", "A (3)", "A (5)"]);
+  assert.deepEqual(headersOf("A,A,A,B,B").slice(0, 5), ["A", "A (2)", "A (3)", "B", "B (2)"]);
+  assert.deepEqual(headersOf(",,Column 1,Column 2 (2)").slice(0, 4), ["Column 1", "Column 2", "Column 1 (2)", "Column 2 (2)"]);
+  ["A,A,A (2)", "a (2),A,A,A (2),a", ",,,Column 1,Column 1 (2),column 2", "X,X (2),X (2),X,X (3),x (2) (2)"].forEach((line) => {
+    const headers = headersOf(line).map((header) => header.toLowerCase());
+    assert.equal(new Set(headers).size, headers.length, headers.join(" | "));
+  });
+});
+
+test("a column named by a header that looks like a numbered copy is the right column", (t) => {
+  const dir = tempDir(t);
+  const file = write(dir, "copies.csv", ["Email,Email,Email (2)", "a@one.example,x@two.example,same@three.example", "b@one.example,y@two.example,same@three.example"]);
+  const json = JSON.parse(dedupe("audit", file, "--email", "Email (2)", "--json").out);
+  assert.deepEqual(json.matchedOn, { email: "Email (2)" });
+  assert.equal(json.groups, 1);
+});
