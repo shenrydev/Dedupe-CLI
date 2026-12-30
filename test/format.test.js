@@ -196,8 +196,8 @@ test("the Markdown escaping covers every character that could start markup", () 
 test("--format mistakes stop with a message and exit code 2", (t) => {
   const dir = tempDir(t);
   const cases = [
-    [["audit", sample, "--format", "html"], /--format must be text or markdown\./],
-    [["health", sample, "--format", "csv"], /--format must be text or markdown\./],
+    [["audit", sample, "--format", "html"], /--format must be text, markdown or jsonl\./],
+    [["health", sample, "--format", "csv"], /--format must be text, markdown or jsonl\./],
     [["audit", sample, "--format", "markdown", "--json"], /--format markdown and --json are two ways to print the result\. Use one of them\./],
     [["health", sample, "--format", "markdown", "--json"], /--format markdown and --json are two ways to print the result/],
     [["audit", sample, "--format"], /--format needs a value\./],
