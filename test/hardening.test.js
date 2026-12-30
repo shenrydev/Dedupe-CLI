@@ -198,3 +198,62 @@ test("a keep rule over a group of 150,000 records does not overflow the stack", 
   const oldest = merge.mergeRows(["", "2027-01-01"], others.concat([["first of all", "2020-01-01"]]), { prefer: new Map([[0, "oldest"]]), dateColumn: 1 });
   assert.equal(oldest.row[0], "first of all");
 });
+
+test("when one output cannot be written, no output is written", (t) => {
+  const dir = tempDir(t);
+  const input = path.join(dir, "accounts.csv");
+  fs.copyFileSync(sample, input);
+  const out = path.join(dir, "groups.csv");
+  const missing = path.join(dir, "nodir", "r.md");
+  // The second output is in a folder that does not exist.
+  const audit = dedupe("audit", input, "--out", out, "--report", missing);
+  assert.equal(audit.code, 2);
+  assert.match(audit.err, /^Cannot write .*r\.md: the folder .*nodir does not exist\. Nothing was written\.$/);
+  assert.equal(fs.existsSync(out), false);
+  // The same for every command that saves more than one file, whichever output is the bad one.
+  const base = path.join(dir, "base.json");
+  [
+    ["audit", input, "--id", "1", "--out", out, "--merge-map", missing],
+    ["audit", input, "--out", out, "--report", path.join(dir, "r.md"), "--write-baseline", path.join(dir, "nodir", "b.json")],
+    ["clean", input, "--out", out, "--removed", missing],
+    ["clean", input, "--id", "1", "--out", out, "--removed", path.join(dir, "removed.csv"), "--merge-map", missing],
+    ["clean", input, "--out", missing, "--removed", path.join(dir, "removed.csv")],
+  ].forEach((argv) => {
+    const result = dedupe(...argv);
+    assert.equal(result.code, 2, argv.join(" "));
+    assert.match(result.err, /does not exist\. Nothing was written\.$/);
+  });
+  assert.equal(fs.existsSync(base), false);
+  // A folder is not a place a file can go, and neither is a path under a file.
+  const folder = path.join(dir, "folder");
+  fs.mkdirSync(folder);
+  [folder, path.join(input, "r.md")].forEach((bad) => {
+    const result = dedupe("audit", input, "--out", out, "--report", bad.endsWith(".md") ? bad : bad, "--force");
+    assert.equal(result.code, 2);
+    assert.equal(fs.existsSync(out), false);
+  });
+  assert.match(dedupe("clean", input, "--out", out, "--removed", folder, "--force").err, /^Cannot write .*folder: it is a folder\. Nothing was written\.$/);
+  assert.match(dedupe("clean", input, "--out", out, "--removed", path.join(input, "x.csv")).err, /accounts\.csv is not a folder\. Nothing was written\.$/);
+  assert.deepEqual(fs.readdirSync(dir).sort(), ["accounts.csv", "folder"]);
+  // With good folders everything is written as before.
+  assert.equal(dedupe("audit", input, "--out", out, "--report", path.join(folder, "r.md")).code, 0);
+  assert.deepEqual(fs.readdirSync(folder), ["r.md"]);
+});
+
+const cannotProtect = process.platform === "win32" || (typeof process.getuid === "function" && process.getuid() === 0);
+test("an output in a folder that cannot be written to stops the run before the first write", { skip: cannotProtect && "needs a system where a folder can be made read only" }, (t) => {
+  const dir = tempDir(t);
+  const locked = path.join(dir, "locked");
+  fs.mkdirSync(locked);
+  fs.chmodSync(locked, 0o500);
+  const out = path.join(dir, "groups.csv");
+  let result;
+  try {
+    result = dedupe("audit", sample, "--out", out, "--report", path.join(locked, "r.md"));
+  } finally {
+    fs.chmodSync(locked, 0o700);
+  }
+  assert.equal(result.code, 2);
+  assert.match(result.err, /^Cannot write .*r\.md: the folder .*locked cannot be written to\. Nothing was written\.$/);
+  assert.equal(fs.existsSync(out), false);
+});

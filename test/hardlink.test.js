@@ -187,6 +187,9 @@ test("where the file system gives no file number, the path and link checks still
 test("the guard compares device and file number, and only reads them", () => {
   const code = fs.readFileSync(path.join(__dirname, "..", "lib", "cli.js"), "utf8");
   assert.match(code, /a\.ino !== 0n && a\.ino === b\.ino && a\.dev === b\.dev/);
-  assert.equal((code.match(/fs\.statSync\(/g) || []).length, 3);
+  // One for an input, two in the guard, and two in the check that an output's
+  // folder is there and that the output is not a folder. All five only read.
+  assert.equal((code.match(/fs\.statSync\(/g) || []).length, 5);
+  assert.equal((code.match(/fs\.accessSync\(/g) || []).length, 2);
   assert.doesNotMatch(code, /fs\.(link|symlink|unlink|rename)\w*\(/);
 });
