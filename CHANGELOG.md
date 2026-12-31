@@ -2,6 +2,23 @@
 
 What changed in each version of Dedupe CLI, newest first. Written from the commit history.
 
+## 0.9.0 (2026-12-31)
+
+Added
+
+- `dedupe apply` takes the record to keep in each group from the reviewed file. A "Keep record" column names it, on any row of the group, by its row (`row 4` or `4`) or by its record ID from the `--id` column. An empty cell goes by `--keep`, as before. The named record is the one that stays in the cleaned copy, the removed rows file and the merge map, and the one that is filled with `--merge`. A value that is not a record of its group, that names two records, or that could mean two records stops the run with code 2 and nothing is written. `--json` has `groupsKeptByReview`.
+- `dedupe apply <file> --plan <merge-plan.csv> --out <merged.csv>` writes the merged file from a merge plan a person has edited. The rows under "Merge rows" go into the row under "Keep row", and the kept record takes each "Planned value". No matching is run. Before anything is written, every group of the plan is checked against the file by its "Check" fingerprint. If one group no longer fits, because a record was edited, rows moved, the plan is for another file, or "Keep row", "Merge rows" or "Check" was changed, the run stops with code 2 and writes nothing. A plan nobody edited gives the same file as `clean --merge --include-possible`. `--removed` and `--merge-map` work with it.
+- `dedupe diff <before> <now> --id <column>` compares two exports by record ID: the records added, removed and changed, with each changed field and its value before and now. It prints text, CSV with `--format csv` or JSON Lines with `--format jsonl`, takes `--json`, and saves every difference with `--out`. `--fail-on-change` exits with code 1 when the exports differ. It reads CSV, .xlsx and standard input like the other commands, and runs no matching.
+
+Changed
+
+- The groups file saved by `audit --out` has one more column at the end, "Keep record", empty. The columns before it are where they were. A groups file saved by an earlier version has no such column and is applied exactly as before.
+- The merge plan saved by `--merge-plan` has one more column at the end, "Check". The 17 columns before it are where they were. A plan saved by 0.8.0 has no "Check" and is refused by `apply --plan`: save a new one.
+- Exit code 1 now also means "the two exports differ", on `diff` with `--fail-on-change` only. Everything that could not run is still code 2, including a plan that does not fit and a keep value that is not in its group. Codes 0 and 3 are unchanged.
+- The line `apply` prints about removed rows says where the kept record came from when a reviewer named one, such as "keeping the record named in the decisions file in 2 groups and the most complete record in the other 2". Without a named record it reads as before.
+- `--format` on `diff` takes `text`, `csv` or `jsonl`. On `audit` and `health` it is unchanged.
+- `lib/diff.js` is a new file with no file access. `lib/match.js` is unchanged.
+
 ## 0.8.0 (2026-12-30)
 
 Added

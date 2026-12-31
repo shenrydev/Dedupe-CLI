@@ -4,7 +4,7 @@
 
 Find duplicate records in a CRM export from the command line.
 
-Point it at a CSV or .xlsx file of accounts, contacts or leads. It tells you which records are the same company or person, which one to keep, and which rows of a new list you already have. It can merge the duplicates into a cleaned copy, apply the decisions you made in a review, save a merge map of record IDs for a bulk merge in your CRM, save a merge plan that says which record to keep and why and what each column would take, compare this week's export with last week's, and write a report you can send to someone. It can explain why one record was matched, leave out values you list as never meaning a match, print an audit as Markdown to paste into a ticket, and print one JSON object per duplicate group on each line for a pipeline. It can stop a scheduled job when too large a share of the records are duplicates, print only the largest groups, and keep a baseline so a scheduled run reports only the duplicates that are new. It runs on your machine, has no dependencies, and sends nothing anywhere.
+Point it at a CSV or .xlsx file of accounts, contacts or leads. It tells you which records are the same company or person, which one to keep, and which rows of a new list you already have. It can merge the duplicates into a cleaned copy, apply the decisions you made in a review with the record you chose to keep in each group, write the merged file from a merge plan you edited, compare two exports by record ID, save a merge map of record IDs for a bulk merge in your CRM, save a merge plan that says which record to keep and why and what each column would take, compare this week's export with last week's, and write a report you can send to someone. It can explain why one record was matched, leave out values you list as never meaning a match, print an audit as Markdown to paste into a ticket, and print one JSON object per duplicate group on each line for a pipeline. It can stop a scheduled job when too large a share of the records are duplicates, print only the largest groups, and keep a baseline so a scheduled run reports only the duplicates that are new. It runs on your machine, has no dependencies, and sends nothing anywhere.
 
 It uses the same matching engine as the [CRM Dedupe Auditor](https://github.com/shenrydev/crm-dedupe-auditor), which does this in a browser. Use the browser tool for a one-off look. Use this when the file is large, when you want it in a script, or when you want a cleaned file out the other end.
 
@@ -68,6 +68,8 @@ The sample companies and people are made up.
 | `dedupe check <crm> <new>` | Checks a new list against your CRM file before you import it. |
 | `dedupe clean <file> --out <cleaned.csv>` | Writes a copy with the duplicate rows removed, or merged with `--merge`. |
 | `dedupe apply <file> --decisions <reviewed.csv> --out <cleaned.csv>` | Writes the cleaned copy from a groups file you reviewed. Only the groups you marked "merge" are merged. |
+| `dedupe apply <file> --plan <merge-plan.csv> --out <merged.csv>` | Writes the merged copy from a merge plan you edited. Each kept record takes the planned values. |
+| `dedupe diff <before> <now> --id <column>` | Compares two exports by record ID: the records added, removed and changed, with the fields that changed. |
 | `dedupe explain <file> --row <n>` | Explains one record: the group it is in, the rows it is tied to, and the cleaned values that matched. |
 | `dedupe health <file>` | Shows how filled in and how clean each column is. |
 | `dedupe init <file>` | Shows the columns it would guess and which look doubtful, and can save them as a settings file. |
@@ -84,7 +86,7 @@ dedupe audit accounts.csv --out duplicate-groups.csv
 - Prints the first 10 groups. `--limit 50` prints more.
 - `--top 5` prints only the 5 largest groups, by number of records, and says how many were left out. See [The largest groups](#the-largest-groups).
 - `--fail-over 5` exits with code 3 when more than 5% of the records are in a duplicate group. See [In scripts and CI](#in-scripts-and-ci).
-- `--out` saves every group as a CSV with a suggested action per row: "Keep" or "Merge into row 12". It also has a "Group key" column and an empty "Decision" column. See [Decisions](#decisions-mark-a-group-not-a-duplicate-once).
+- `--out` saves every group as a CSV with a suggested action per row: "Keep" or "Merge into row 12". It also has a "Group key" column and an empty "Decision" column, and its last column is an empty "Keep record" column for [apply](#apply). See [Decisions](#decisions-mark-a-group-not-a-duplicate-once).
 - `--keep oldest` or `--keep newest` picks the record to keep by date instead of by how complete it is.
 - `--close-names` also links names that are one typed character apart, such as "Halcyon Freight" and "Halcyon Frieght".
 - `--email-domains` also links records whose emails share a company domain. Free mailboxes from public email providers are ignored.
@@ -236,10 +238,62 @@ Each conflict is listed in the removed rows file.
 ```
 
 - With every strong group marked `merge` and nothing else decided, `apply` writes the same files as `clean`.
-- The record kept in each group is the one `--keep` picks, as with `clean`. Use the same `--keep` rule as when you saved the groups. If the kept record is on another row than the decisions file shows, the run says in how many groups.
+- The record kept in each group is the one you name in the "Keep record" column. See [Choose the record to keep](#choose-the-record-to-keep). Where that cell is empty it is the one `--keep` picks, as with `clean`. Use the same `--keep` rule as when you saved the groups. If the kept record is on another row than the decisions file shows, the run says in how many groups.
 - A decisions file saved with "Download decisions" in the [CRM Dedupe Auditor](https://github.com/shenrydev/crm-dedupe-auditor) works too, when the same columns and record ID column were chosen there.
 - `--include-possible` is refused. Which groups to act on is what the decisions file says.
 - The decisions file is read, never changed, and can never be an output.
+- `apply` can also take a merge plan in place of a decisions file. See [Apply an edited plan](#apply-an-edited-plan).
+
+#### Choose the record to keep
+
+The groups file ends with an empty "Keep record" column. To keep another record than the one `--keep` would pick, type it there, on any row of the group:
+
+- a row of the group, as `row 4` or just `4`. These are the numbers in the "Row in file" column.
+- a record ID from the `--id` column, such as `A-1003`.
+
+For this example the same groups are marked as above, `A-1003` is typed for group 1 and `row 20` for group 6:
+
+```bash
+dedupe apply sample/accounts.csv --decisions groups.csv --out accounts-clean.csv --merge-map merge-map.csv --id "Account ID"
+```
+
+```
+File: sample/accounts.csv (25 records)
+Decisions: groups.csv (7 group keys: 7 matched a group in the file, 0 did not)
+Merged: 4 groups marked "merge"
+Removed: 4 duplicate rows, keeping the record named in the decisions file in 2 groups and the most complete record in the other 2
+Kept: 21 records, saved to accounts-clean.csv
+Merge map: 4 rows saved to merge-map.csv, one for each record to merge into the one that was kept
+Left alone: 1 group marked "not a duplicate"
+Left alone: 2 undecided groups. Type "merge" or "not a duplicate" in the Decision column to settle them.
+Rows were removed, not merged. Values that existed only on a removed row are not in the cleaned file. Add --merge to keep them.
+```
+
+`merge-map.csv` from that run. Without the two cells, the winners of the first and the last row would be A-1001 and A-1011:
+
+```
+Winner ID,Loser ID,Group key,Match,Winner row,Loser row
+A-1003,A-1001,g-04c7cf5487efd667,Strong match,4,2
+A-1004,A-1007,g-3ca1da095eeacb9f,Strong match,5,8
+A-1005,A-1010,g-1627e3c3111833c1,Strong match,6,11
+A-1019,A-1011,g-2b70537e0b338e8b,Needs review,20,12
+```
+
+- An empty cell goes by `--keep`. A groups file saved before the column existed has no such column and works as it did: every group goes by `--keep`.
+- The named record is the one that stays, in the cleaned copy, the removed rows file and the merge map. With `--merge` it is the one that is filled from the others.
+- A value is only ever looked up among the records of its own group. One that is not a record of the group stops the run with code 2, and nothing is written:
+
+```
+The "Keep record" column of groups-bad.csv names a record that cannot be kept, in 1 group. Nothing was written. Group key g-04c7cf5487efd667: "A-1004", typed on row 3 of that file, is not a record of the group. Its records are on rows 2 and 4, with the IDs "A-1001", "A-1003". Type a row of the group, such as "row 4", or a record ID from the --id column, or leave the cell empty to go by --keep.
+```
+
+- That check covers every group of the export the file has a key for, also one that is not marked `merge`.
+- The rows of one group may name the same record twice, such as `row 4` on one row and `A-1003` on another. Two different records in one group are refused.
+- A record ID needs `--id`. An ID that is on two records of the group is refused, and so is a number that is the ID of one record of the group and the row of another. Write `row 4` for those.
+- A leading `'` that a spreadsheet shows before a formula-like ID is read through.
+- If the export has a column of its own called "Keep record", the groups file holds both, and the last one is the reviewer's.
+- A decisions file with one row for each group, such as one from the browser auditor, can be given a "Keep record" column the same way.
+- `--json` has the number of groups kept this way as `groupsKeptByReview`.
 
 ### health
 
@@ -348,6 +402,115 @@ In both: 5
 - `--fail-on-duplicates` exits with code 1 only when there are new groups.
 - `--decisions` skips decided groups on both sides.
 - To get the new groups without keeping last week's export, see [Baseline](#baseline-report-only-new-duplicates).
+
+### diff
+
+`trend` compares the duplicate groups of two exports. `diff` compares the records themselves: which were added, which were removed, and which changed, field by field. It needs the record ID column, because a record in one file is paired with the record in the other by its ID and by nothing else.
+
+```bash
+dedupe diff sample/accounts-last-week.csv sample/accounts.csv --id "Account ID"
+```
+
+```
+Before: sample/accounts-last-week.csv (23 records)
+Now:    sample/accounts.csv (25 records)
+Compared by: Account ID, on 6 columns that both files have
+
+Added:     3
+Removed:   1
+Changed:   0
+Unchanged: 22
+
+Added
+  A-1013  row 14  The Summit Row Coffee Company | orders@summitrow.example | Seattle | 2020-06-04
+  A-1019  row 20  Lantern Fish Media | lanternfish.example | Chicago | 2020-12-14
+  A-1025  row 26  Halcyon Frieght | Memphis | 2024-02-09
+
+Removed
+  A-0998  was row 2  Old Mill Bakery Inc. | www.oldmillbakery.example | Madison | 2018-03-02
+```
+
+It also shows what a merge did. This compares the sample with the merged file from [Apply an edited plan](#apply-an-edited-plan):
+
+```bash
+dedupe diff sample/accounts.csv accounts-merged.csv --id "Account ID" --limit 2
+```
+
+```
+Before: sample/accounts.csv (25 records)
+Now:    accounts-merged.csv (18 records)
+Compared by: Account ID, on 6 columns that both files have
+
+Added:     0
+Removed:   7
+Changed:   2 (3 fields)
+Unchanged: 16
+
+Removed
+  A-1001  was row 2  Harbor & Pine Logistics | https://www.harborpine.example | (555) 010-0101 | billing@harborpine.example
+  A-1006  was row 7  Quill & Ledger Accounting | quillledger.example | 555-010-0106 | hello@quillledger.example
+  Showing 2 of 7. Use --limit for more, or --out to save them all.
+
+Changed
+  A-1003  row 3, was row 4
+    Billing Email: "" to "billing@harborpine.example"
+  A-1015  row 10, was row 16
+    Phone: "555-010-0199" to "555-010-0106"
+    Billing Email: "" to "hello@quillledger.example"
+```
+
+How it compares:
+
+- A record is known by the text in its `--id` cell, with the spaces around it left off. Where a record sits in its file does not matter: a record that only moved is unchanged.
+- Cells are compared as text, with the spaces around them left off and nothing else changed. `Acme` and `ACME` differ. So do `1` and `1.0`. No cleaning of names, phones or websites is done here, and no matching is run.
+- A column is paired with the column of the same name in the other file, in any letter case and at any place. A column that only one file has is listed on its own line and is not counted as a changed field on every row.
+- A record with no ID, with a filler such as N/A for an ID, or with an ID that is on more than one row of either file cannot be paired. Those rows are counted, printed on a line that starts with `Not compared`, and left out of the three lists.
+- Both files have to be read in full. A file cut off at `--max-rows` is refused with code 2, because the rest would look added or removed.
+- It reads what the other commands read: CSV with commas, semicolons or tabs, .xlsx with `--sheet`, and standard input for one of the two files.
+
+Three ways to get the result:
+
+- Text, as above. `--limit` sets how many records each of the three lists prints. The default is 10.
+- `--format csv` prints one line for each added record, each removed record and each changed field:
+
+```bash
+dedupe diff sample/accounts.csv accounts-merged.csv --id "Account ID" --format csv
+```
+
+```
+Change,ID,Row before,Row now,Field,Before,Now
+Removed,A-1001,2,,,,
+Removed,A-1006,7,,,,
+Removed,A-1007,8,,,,
+Removed,A-1010,11,,,,
+Removed,A-1013,14,,,,
+Removed,A-1014,15,,,,
+Removed,A-1019,20,,,,
+Changed,A-1003,4,3,Billing Email,,billing@harborpine.example
+Changed,A-1015,16,10,Phone,555-010-0199,555-010-0106
+Changed,A-1015,16,10,Billing Email,,hello@quillledger.example
+```
+
+- `--format jsonl` prints one JSON object for each record that differs, one on each line. The last line of the same comparison:
+
+```json
+{"change":"changed","id":"A-1015","rowBefore":16,"rowNow":10,"fields":null,"changes":[{"field":"Phone","before":"555-010-0199","now":"555-010-0106"},{"field":"Billing Email","before":"","now":"hello@quillledger.example"}]}
+```
+
+| Key | Value |
+|---|---|
+| `change` | `"added"`, `"removed"` or `"changed"`. |
+| `id` | The record ID. |
+| `rowBefore`, `rowNow` | The record's row in each file, or `null` where it is not in that file. Row 1 holds the column names. |
+| `fields` | For an added or a removed record: every column of the record, by column name, as in the file. `null` for a changed record. |
+| `changes` | For a changed record: a list of `{ "field", "before", "now" }`. `null` for the others. |
+
+- The keys are the same on every line. Later versions may add keys. They will not rename or remove these.
+- `--out <file>` saves every difference as that CSV, or as JSON Lines with `--format jsonl`, and prints the text result. It is written like every other output: never over a file being read, and not over an existing file without `--force`.
+- Printed CSV is one line for each row: a line break or a control character inside a cell is printed as a space, so nothing in a cell can reach a terminal. The file saved with `--out` keeps the cells as they are, and gives a cell that starts with `=`, `+`, `-` or `@` the leading `'` every saved CSV gets. JSON Lines write such characters as escapes and change no cell.
+- `--json` prints one document with the counts, the columns compared, the rows not compared and every record that differs.
+- `--fail-on-change` exits with code 1 when a record was added, removed or changed, or when a column is in one of the two files only. With no difference it exits with 0. A run that could not start is code 2 either way. Rows that could not be compared are not a difference, so read the `Not compared` line, or `notCompared` in `--json`.
+- `diff` only reads the two files. It writes nothing unless you pass `--out`.
 
 ### init
 
@@ -485,12 +648,12 @@ It is a plan. Nothing was merged, and the file you read was not changed.
 The first rows of `merge-plan.csv` from that run:
 
 ```
-Group,Group key,Match,Records,Keep row,Keep ID,Why kept,Merge rows,Field,Action,Kept value,Planned value,From row,From ID,Rule,Conflict,Other values
-1,g-04c7cf5487efd667,Strong match,2,4,A-1003,Newest date in Created Date: 2022-04-06,2,Billing Email,Fill,,billing@harborpine.example,2,A-1001,,No,
-2,g-3ca1da095eeacb9f,Strong match,2,5,A-1004,Newest date in Created Date: 2023-09-17,8,,None,,,,,,No,
-3,g-1627e3c3111833c1,Strong match,2,6,A-1005,Newest date in Created Date: 2024-02-28,11,,None,,,,,,No,
-4,g-fdb89b2a1c0dc8a3,Strong match,2,16,A-1015,Newest date in Created Date: 2022-04-26,7,Phone,Keep,555-010-0199,555-010-0199,,,,Yes,row 7: 555-010-0106
-4,g-fdb89b2a1c0dc8a3,Strong match,2,16,A-1015,Newest date in Created Date: 2022-04-26,7,Billing Email,Fill,,hello@quillledger.example,7,A-1006,,No,
+Group,Group key,Match,Records,Keep row,Keep ID,Why kept,Merge rows,Field,Action,Kept value,Planned value,From row,From ID,Rule,Conflict,Other values,Check
+1,g-04c7cf5487efd667,Strong match,2,4,A-1003,Newest date in Created Date: 2022-04-06,2,Billing Email,Fill,,billing@harborpine.example,2,A-1001,,No,,p-cc05e540aedfb576
+2,g-3ca1da095eeacb9f,Strong match,2,5,A-1004,Newest date in Created Date: 2023-09-17,8,,None,,,,,,No,,p-39e7bb8b88afd7ab
+3,g-1627e3c3111833c1,Strong match,2,6,A-1005,Newest date in Created Date: 2024-02-28,11,,None,,,,,,No,,p-c765ae5165ebe8df
+4,g-fdb89b2a1c0dc8a3,Strong match,2,16,A-1015,Newest date in Created Date: 2022-04-26,7,Phone,Keep,555-010-0199,555-010-0199,,,,Yes,row 7: 555-010-0106,p-9f956a6654f8edbb
+4,g-fdb89b2a1c0dc8a3,Strong match,2,16,A-1015,Newest date in Created Date: 2022-04-26,7,Billing Email,Fill,,hello@quillledger.example,7,A-1006,,No,,p-9f956a6654f8edbb
 ```
 
 The file has one row for each column of a group where a merge would do something. A group where it would do nothing has one row with the action "None", so every group is in the file.
@@ -509,6 +672,7 @@ The file has one row for each column of a group where a merge would do something
 | Rule | The keep rule from `--prefer` that chose the value, when one did. |
 | Conflict | `Yes` when two different real values are left for a person to settle. Otherwise `No`. |
 | Other values | The different values on the other rows, each with its row. |
+| Check | A short fingerprint of the rows of the group as the file held them, for [apply --plan](#apply-an-edited-plan). The same on every row of a group. Added in 0.9.0, as the last column. |
 
 How the record to keep is chosen. It is the rule you give with `--keep`, and "Why kept" names the step that decided:
 
@@ -523,10 +687,64 @@ How each column is planned:
 - The `--id` column is never filled or compared, and neither is the date column that chose the record to keep.
 - `--prefer <column>=<rule>` works here as it does with `clean --merge`, and so do keep rules in a settings file. A column a rule settles is not a conflict, and "Rule" names the rule. When a `newest` or `oldest` rule settles nothing because a date could not be read, "Rule" says so and names the row, such as `newest: settled nothing, the date on row 2 could not be read`.
 - The plan is worked out by the code `clean --merge` runs, so with the same options the two agree. In the run above, `clean --merge --include-possible --keep newest --id "Account ID"` fills the same 2 cells and counts the same 6 conflicts.
+- To carry a plan out after you have edited it, see [Apply an edited plan](#apply-an-edited-plan).
 - `--merge-plan` works with `audit`, on one file. It holds every group the run reports, strong or not: groups skipped with `--decisions` and groups known from `--baseline` are not in it. `--top` and `--limit` do not shorten it.
 - It only writes the plan. The file you read is never changed, nothing is merged, and no record in your CRM is touched. Like every saved file, it is never written over a file being read, never replaces a file without `--force`, and cannot be named in a settings file.
 - In `--json` the counts are under `mergePlan`: `"groups": 7, "rows": 11, "fills": 2, "conflicts": 6, "replaced": 0, "groupsWithConflicts": 3, "groupsWithNothing": 3` for the run above.
 - As in every saved CSV, a cell that starts with `=`, `+`, `-` or `@` gets a leading `'`.
+
+### Apply an edited plan
+
+A plan is a file you can change. Open it, settle the conflicts, and pass it back. `apply --plan` then writes the merged file exactly as the plan says.
+
+1. Save the plan, as above.
+
+2. Open `merge-plan.csv` and edit the "Planned value" column. For this example the conflict on Phone in group 4 is settled the other way: on the row with `Phone`, the planned value `555-010-0199` is changed to `555-010-0106`, the number row 7 holds. Save the file as CSV.
+
+3. Write the merged file:
+
+```bash
+dedupe apply sample/accounts.csv --plan merge-plan.csv --out accounts-merged.csv
+```
+
+```
+File: sample/accounts.csv (25 records)
+Plan: merge-plan.csv (7 groups on 11 rows). Every group still fits the file.
+Merged: 7 groups, as the plan says. No matching was run.
+Removed: 7 rows that the plan merges into a kept record
+Kept: 18 records, saved to accounts-merged.csv
+Changed: 3 cells on kept records. 2 empty filled from a merged row, 0 replaced by a merged row's value, 1 typed into the plan.
+Typed into the plan
+  row 16  Phone: "555-010-0199" to "555-010-0106"
+Conflicts: 5 cells marked "Yes" under "Conflict" kept the kept record's value, as the plan has it.
+```
+
+What it does:
+
+- In each group of the plan, the rows under "Merge rows" are taken out and the row under "Keep row" stays. For every row of the plan that names a "Field", that cell of the kept record takes the "Planned value".
+- No matching is run, and `--keep`, `--prefer` and the matching options are not used. The plan decides.
+- A plan nobody edited gives the same file, byte for byte, as `clean --merge --include-possible` with the options the plan was saved with. A test checks that.
+- To leave a group out, delete its rows from the plan. Its records stay as they are.
+- Clearing a "Planned value" clears that cell of the kept record. On a row with the action `Fill`, where the kept record's cell is empty already, it means the cell is not filled.
+- Every cell whose value was typed into the plan, and is not the kept record's value or the value of its "From row", is printed with the value before and after. `--limit` sets how many are printed, and `--json` has them all under `typed`.
+
+How the plan is checked against the file:
+
+- Each group carries a "Check": a fingerprint of the column names of the file and of every cell of the group's rows, at the row numbers the plan names, as they were when the plan was saved. Before anything is written, it is worked out again from the file for every group.
+- If one group does not fit, the run stops with code 2 and writes nothing. For a file in which one record of group 1 was edited after the plan was saved:
+
+```
+merge-plan.csv does not fit accounts-later.csv in 1 of its 7 groups. Nothing was written. The group on row 2 of the plan (keep row 4, merge row 2) no longer fits. A group fits when its "Check" was made from the rows the file holds now: the same rows, in the same places, with the same values and column names. It stops fitting when a record was edited, rows were added, removed or sorted, the plan is for another file, or "Keep row", "Merge rows" or "Check" was changed in the plan. Save a new plan from this file with "dedupe audit --merge-plan" and edit that.
+```
+
+- So the planned values are yours to edit, and "Keep row", "Merge rows" and "Check" are not. To keep another record in a group, save a new plan with another `--keep` rule.
+- A row of the file outside every group of the plan can change without the plan going stale.
+- A plan saved by version 0.8.0 has no "Check" column and is refused. Save a new one. A file that is not a merge plan is refused too.
+- Also refused, with code 2 and nothing written: a "Field" that is not a column of the file, a plan row for the `--id` column when you name it, one cell planned twice with two values, a "From row" outside the group, a row of the file in two groups, and a plan or an export that was cut off at `--max-rows`.
+- `--removed` saves the rows that were merged away, with the row each went into. `--merge-map` saves the same merges by record ID, and needs `--id`.
+- `--plan` is used in place of `--decisions`. `--merge`, `--prefer` and `--include-possible` are refused with it. The plan cannot come from standard input and cannot be named in a settings file.
+- The export and the plan are only read. The merged file is written like every other output: never over a file being read, and not over an existing file without `--force`.
+- In `--json`: `"groups": 7, "planRows": 11, "removed": 7, "kept": 18, "cellsChanged": 3, "cellsFilled": 2, "cellsReplaced": 0, "cellsTyped": 1, "conflictsLeftAsKept": 5` for the run above.
 
 ## Keep rules per column
 
@@ -869,7 +1087,7 @@ cat export.csv | dedupe audit -
 
 - An .xlsx file is read directly, with no extra software. The first sheet is read unless you name one with `--sheet`, by name or by position.
 - The first row that is not blank is the header row.
-- `-` in place of a file reads standard input, as CSV or .xlsx. It works for `audit`, `health`, `init`, `clean`, `apply`, `trend` and either side of `check`, for one file per run.
+- `-` in place of a file reads standard input, as CSV or .xlsx. It works for `audit`, `health`, `init`, `clean`, `apply`, `trend` and either side of `check` or `diff`, for one file per run.
 - Saved files are always CSV.
 
 ## How matching works
@@ -921,9 +1139,14 @@ dedupe audit accounts.csv --fail-over 5
 dedupe audit accounts.csv --id "Account ID" --baseline baseline.json --fail-on-duplicates
 ```
 
+```bash
+dedupe diff expected.csv actual.csv --id "Account ID" --fail-on-change
+```
+
 - `--json` prints the full result as JSON on standard output. Each group has its `key`.
 - `--format jsonl` prints one JSON object for each group on its own line. See [JSON Lines](#json-lines-one-group-per-line-for-a-pipeline).
 - `--fail-on-duplicates` exits with code 1 when duplicates are found, so a pipeline can stop an import. On `trend`, and on `audit` with `--baseline`, it exits with code 1 only when there are new groups.
+- `--fail-on-change` is for [diff](#diff). It exits with code 1 when the two exports differ: a record added, removed or changed, or a column in one file only.
 - `--fail-over <percent>` is for `audit`. It exits with code 3 when the share of records in a duplicate group is above the percent you give, so a scheduled job or a CI step can let a few duplicates pass and stop on a dirty export. A share equal to the percent passes. `--fail-over 0` stops on any duplicate.
 - The percent is a number from 0 to 100, with up to four decimal places, such as `5` or `2.5`, and no percent sign. Anything else is refused with code 2. It cannot be set in a settings file.
 - The audit prints one line with the result, such as `Over the limit: 56.00% of records are in a duplicate group. --fail-over allows 50%.` In `--json` it is `"failOver": { "percent": 50, "over": true }`. In Markdown and in a saved report it is a row of the summary.
@@ -933,8 +1156,8 @@ dedupe audit accounts.csv --id "Account ID" --baseline baseline.json --fail-on-d
 | Exit code | Meaning |
 |---|---|
 | `0` | Done. |
-| `1` | Duplicates, or new groups on `trend` and on `audit` with `--baseline`, were found and `--fail-on-duplicates` was given. |
-| `2` | Could not run: a wrong option, a file that is missing or cannot be read, a baseline that cannot be used, an output that was refused, more shared values than the matcher can hold, or an error the program did not expect. |
+| `1` | Duplicates, or new groups on `trend` and on `audit` with `--baseline`, were found and `--fail-on-duplicates` was given. On `diff`: the two exports differ and `--fail-on-change` was given. |
+| `2` | Could not run: a wrong option, a file that is missing or cannot be read, a baseline that cannot be used, a merge plan that does not fit the file, a "Keep record" value that is not in its group, an output that was refused, more shared values than the matcher can hold, or an error the program did not expect. |
 | `3` | The share of records in duplicate groups is over `--fail-over`. |
 
 A step in a shell script that stops on a dirty export and tells the two failures apart:
@@ -946,7 +1169,7 @@ if [ "$code" -eq 3 ]; then echo "Too many duplicates. Clean the export first."; 
 if [ "$code" -ne 0 ]; then echo "The audit could not run."; exit 1; fi
 ```
 
-Code 1 only ever means that duplicates were found. A file that is there but cannot be opened, and any error the program did not expect, give code 2 and one line on standard error.
+Code 1 only ever means that the thing you asked to be told about was found: duplicates with `--fail-on-duplicates`, a difference with `--fail-on-change`. A file that is there but cannot be opened, and any error the program did not expect, give code 2 and one line on standard error.
 
 Run `dedupe --help` for every option.
 
@@ -961,34 +1184,36 @@ Run `dedupe --help` for every option.
 | `--email-domains` | audit, check, clean, apply, trend, explain | Also link records whose emails share a company domain. |
 | `--max-shared <n>` | all but health | Ignore a value shared by more than n records. Default 25, at most 2,000. |
 | `--ignore-values <file>` | audit, check, clean, apply, trend, explain | A text file with one value on each line that never links records. Limit 1 MB. |
-| `--id <column>` | audit, clean, apply, trend, init, explain | The record ID column, for stable group keys and for the merge map. With `explain`, the column `--record` is looked up in. |
+| `--id <column>` | audit, clean, apply, trend, init, explain, diff | The record ID column, for stable group keys and for the merge map. With `explain`, the column `--record` is looked up in. With `apply`, the column a "Keep record" ID is looked up in. `diff` needs it: records are paired by it. |
 | `--row <n>` | explain | The record to explain, by its row in the file. The first record is row 2. |
 | `--record <value>` | explain | The record to explain, by its value in the `--id` column. |
-| `--decisions <file>` | audit, clean, trend, apply | Skip groups marked "not a duplicate" in a saved groups file. With `apply`: the reviewed file whose groups marked "merge" are merged. |
+| `--decisions <file>` | audit, clean, trend, apply | Skip groups marked "not a duplicate" in a saved groups file. With `apply`: the reviewed file whose groups marked "merge" are merged, keeping the record named in its "Keep record" column where one is. |
+| `--plan <file>` | apply | A merge plan from `--merge-plan` that you edited. Each kept record takes the planned values. Refused with code 2 when a group no longer fits the file. In place of `--decisions`. |
 | `--baseline <file>` | audit | Report only the groups that are not in a baseline file. Prints how many are new, known and resolved. The exit code goes by the new groups. |
 | `--write-baseline <file.json>` | audit | Save a baseline of the groups found: one SHA-256 fingerprint for each group and no record values. |
 | `--keep <rule>` | audit, clean, apply, trend | `complete` (default), `oldest` or `newest`. |
 | `--date-column <column>` | audit, clean, apply, trend, init | Date column for `oldest` and `newest`. |
 | `--prefer <column>=<rule>` | clean, apply, audit | With `--merge`, or on `audit` with `--merge-plan`, choose one column's value by a rule: `kept`, `longest`, `newest`, `oldest`, `most-common` or `filled-first`. Once per column. |
 | `--by <column>` | audit | Breakdown of duplicates by the values of a column. |
-| `--out <file>` | audit, check, clean, apply, init | Save the groups, the checked list, the cleaned copy, or the settings file. |
+| `--out <file>` | audit, check, clean, apply, init, diff | Save the groups, the checked list, the cleaned copy, the settings file, or the differences. |
 | `--removed <file>` | clean, apply | Also save the rows that were removed. |
 | `--merge-map <file>` | audit, clean, apply | Save winner and loser record IDs for a bulk merge. Needs `--id`. |
-| `--merge-plan <file>` | audit | Save a plan for a merge: the record to keep in each group and why, and what each column would take. Changes nothing. |
+| `--merge-plan <file>` | audit | Save a plan for a merge: the record to keep in each group and why, and what each column would take. Changes nothing. Edit it and pass it to `apply --plan`. |
 | `--merge` | clean, apply | Fill empty cells on the kept record from the rows it replaces. |
 | `--include-possible` | clean | Also remove rows from groups that need review. |
 | `--new-only` | check | With `--out`, save only the rows that are not in the CRM file. |
 | `--report <file>` | audit, trend | Save a `.md` or `.html` report. |
 | `--json` | all | Print the result as JSON. |
-| `--format <text, markdown or jsonl>` | audit, health | `markdown` prints the result as a Markdown report. `jsonl`, on `audit`, prints one JSON object for each group on its own line. `text` is the default. |
-| `--limit <n>` | audit, check, trend | Groups or rows to print, and groups in a report. Default 10. |
+| `--format <text, markdown, jsonl or csv>` | audit, health, diff | `markdown` prints the result as a Markdown report. `jsonl`, on `audit`, prints one JSON object for each group on its own line. On `diff` the formats are `text`, `csv` and `jsonl`. `text` is the default. |
+| `--limit <n>` | audit, check, trend, diff, apply | Groups or rows to print, and groups in a report. Default 10. On `diff`, the records in each list. On `apply --plan`, the typed cells that are listed. |
 | `--top <n>` | audit | Print only the n largest groups, with a line saying how many were left out. Also in `--json`, Markdown and a saved report. Used in place of `--limit`. |
-| `--bom` | audit, check, clean, apply | Start saved CSV files with a byte order mark so accents open correctly in spreadsheet programs. The earlier name, `--excel`, still works. |
-| `--force` | audit, check, clean, apply, init, trend | Allow an output to replace a file that exists. It never allows an output to be a file being read. |
+| `--bom` | audit, check, clean, apply, diff | Start saved CSV files with a byte order mark so accents open correctly in spreadsheet programs. The earlier name, `--excel`, still works. |
+| `--force` | audit, check, clean, apply, init, trend, diff | Allow an output to replace a file that exists. It never allows an output to be a file being read. |
 | `--sheet <name or n>` | all | The sheet to read from an .xlsx file. |
 | `--config <file.json>` | all | Load a settings file. |
 | `--max-rows <n>` | all | Read at most n records per file. Default 1,000,000. `clean`, `apply` and `check --new-only --out` refuse to save a file when a file was cut off at this limit, because the saved file would be missing records. |
 | `--fail-on-duplicates` | audit, check, trend | Exit with code 1 when duplicates, or new groups, are found. |
+| `--fail-on-change` | diff | Exit with code 1 when a record was added, removed or changed, or a column is in one file only. |
 | `--fail-over <percent>` | audit | Exit with code 3 when more than this share of the records, from 0 to 100, is in a duplicate group. |
 
 ## Limits
@@ -1005,12 +1230,16 @@ Run `dedupe --help` for every option.
 - It reads exports. It does not connect to your CRM and cannot change it.
 - Saved files are CSV, Markdown, HTML, JSON or JSON Lines. It does not write .xlsx.
 - `apply` acts on group keys. A key changes when a group gains or loses a record, when a record's ID changes, or, without `--id`, when a matched value is edited. A decision on a group that has changed since the review is not used, and the group is counted as undecided.
-- `apply` takes the record to keep from `--keep`, not from the decisions file. It cannot tell whether the "Decision" column was filled in by a person.
+- `apply` takes the record to keep from the "Keep record" column of the decisions file where a cell is filled in, and from `--keep` where it is empty. It keeps one of the group's own records whole. It cannot tell whether the "Decision" or the "Keep record" column was filled in by a person.
+- `apply --plan` writes what the plan says. It checks that every group of the plan still fits the file. It does not check that a planned value is a good one, and it cannot tell a value you typed from one a spreadsheet program rewrote when it saved the plan, such as a date in another form or a long number in exponent form. The cells that changed by hand are printed: read that list.
+- The "Check" of a plan covers the rows of each group and the column names. It is not a signature: anyone who can edit the plan can edit the planned values. A record that changed outside every group of the plan is not noticed, and neither is a new duplicate of a kept record.
+- `diff` pairs records by ID only and compares cells as text. It does not know that two phone numbers typed two ways are the same, it reads an .xlsx date as its day count, and a column that changes on every export, such as a last modified date, makes every record count as changed. It has no option to leave a column out.
+- `diff` cannot compare a record with no ID, or one whose ID is on more than one row. It counts those rows and leaves them out, and `--fail-on-change` does not count them as a difference.
 - `clean` and `apply` work on one file. `--merge` fills empty cells and keeps the kept record's value where rows disagree. It does not combine two values into one.
 - A keep rule from `--prefer` picks one existing value for a column. It does not combine values, and it leaves a tie between two different values as a conflict. `newest` and `oldest` need dates that can be read as text, so the note above about dates in .xlsx files applies.
 - Day-first dates. Dates are read the way Node.js reads them, so `25/12/2023` cannot be read and `05/06/2024` is read as May 6. A keep rule of `newest` or `oldest` settles nothing for a group where only some of the dates can be read, and names the rows. `--keep newest` and `--keep oldest` pick the record among the dates that can be read. Export dates as `2023-12-25` to be safe.
 - A merge map is a list for you to load. The tool never merges, deletes or changes a record in your CRM, and it does not know your CRM's import format, so you may have to rename the columns. It covers one file, and it leaves out any merge it cannot name safely by ID.
-- A merge plan is a list of suggestions worked out from the export as it was read. It does not know what your CRM does with each field in a merge, and it is out of date once the records change. It covers one file.
+- A merge plan is a list of suggestions worked out from the export as it was read. It does not know what your CRM does with each field in a merge, and it is out of date once the records change. It covers one file. `apply --plan` carries it out on a copy of the export, not in your CRM.
 - In a merge map, as in every saved CSV, an ID that starts with `=`, `+`, `-` or `@` gets a leading `'`. Remove it before you load the file anywhere that would keep it.
 - `init` guesses columns from the header row, the same way the other commands do. It reads the values only to list possible ID columns and to flag doubtful guesses. Those flags are hints from simple counts, and a column with no flag can still be the wrong one. It does not choose `--keep`, `--close-names` or any other matching rule for you.
 - `init` saves the guessed date column as `dateColumn`. With a date column set, `clean --merge` leaves that column alone on the kept record, as it does with `--keep oldest` and `--keep newest`.
@@ -1023,7 +1252,7 @@ Run `dedupe --help` for every option.
 
 ## Security
 
-Your file stays on your machine. The program has no dependencies, never opens a network connection, never changes the file it reads, never ends with the "duplicates found" code because of an error, and will not replace an existing file unless you pass `--force`. An output can never be a file being read, also through a symbolic link or a hard link to it. A settings file cannot make it write, and `init` writes one only when you pass `--out`. An ignore list and a baseline are only read, a saved baseline holds hashes and no records, a merge plan merges nothing, and `explain` only prints. An .xlsx file is unpacked in memory, within fixed size limits. Tests enforce each of these. See [SECURITY.md](SECURITY.md).
+Your file stays on your machine. The program has no dependencies, never opens a network connection, never changes the file it reads, never ends with the "duplicates found" code because of an error, and will not replace an existing file unless you pass `--force`. An output can never be a file being read, also through a symbolic link or a hard link to it. A settings file cannot make it write, and `init` writes one only when you pass `--out`. An ignore list and a baseline are only read, a saved baseline holds hashes and no records, saving a merge plan merges nothing, an edited plan is applied only to the rows it was made from, `diff` only reads, and `explain` only prints. An .xlsx file is unpacked in memory, within fixed size limits. Tests enforce each of these. See [SECURITY.md](SECURITY.md).
 
 ## Development
 
