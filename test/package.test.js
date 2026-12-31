@@ -21,6 +21,7 @@ const INTENDED = [
   "lib/cli.js",
   "lib/config.js",
   "lib/csv.js",
+  "lib/diff.js",
   "lib/health.js",
   "lib/init.js",
   "lib/keys.js",

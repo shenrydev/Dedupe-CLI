@@ -201,7 +201,7 @@ test("--format mistakes stop with a message and exit code 2", (t) => {
     [["audit", sample, "--format", "markdown", "--json"], /--format markdown and --json are two ways to print the result\. Use one of them\./],
     [["health", sample, "--format", "markdown", "--json"], /--format markdown and --json are two ways to print the result/],
     [["audit", sample, "--format"], /--format needs a value\./],
-    [["clean", sample, "--out", path.join(dir, "x.csv"), "--format", "markdown"], /--format does not work with "clean"\. It works with: audit, health\./],
+    [["clean", sample, "--out", path.join(dir, "x.csv"), "--format", "markdown"], /--format does not work with "clean"\. It works with: audit, health, diff\./],
     [["check", sample, sample, "--format", "markdown"], /--format does not work with "check"/],
     [["trend", sample, sample, "--format", "markdown"], /--format does not work with "trend"/],
   ];

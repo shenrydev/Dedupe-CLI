@@ -23,7 +23,7 @@ A CRM export is customer data. This tool is built so that data never leaves your
 
 ## How to check this yourself
 
-1. Read the source. It is thirteen small files: `bin/dedupe.js`, `lib/cli.js`, `lib/baseline.js`, `lib/csv.js`, `lib/match.js`, `lib/health.js`, `lib/merge.js`, `lib/plan.js`, `lib/config.js`, `lib/init.js`, `lib/keys.js`, `lib/report.js`, `lib/xlsx.js`.
+1. Read the source. It is fourteen small files: `bin/dedupe.js`, `lib/cli.js`, `lib/baseline.js`, `lib/csv.js`, `lib/diff.js`, `lib/match.js`, `lib/health.js`, `lib/merge.js`, `lib/plan.js`, `lib/config.js`, `lib/init.js`, `lib/keys.js`, `lib/report.js`, `lib/xlsx.js`.
 2. Search them for `require(`. The only modules loaded are Node's file system and path modules, the files above, and in one file, `lib/xlsx.js`, Node's built-in `zlib`. An .xlsx file is a zip of XML, and `zlib` is what unpacks it. It is used for one call that unpacks into memory with a size limit. It cannot open files or reach the network. A test fails if any other file loads it, or if that file loads anything else.
 3. Search them for `fs.`. Only `bin/dedupe.js` and `lib/cli.js` touch the file system, and `lib/cli.js` has exactly one call that writes. The merge map, the merge plan, the baseline, the settings file from `init` and every file `apply` saves go through that same call. The other calls read a file, or read facts about one, such as its size, its file number, and whether the folder of an output is there and can be written to.
 4. Open `package.json`. It lists no dependencies and no install scripts. Its two scripts are `test` and `prepublishOnly`. Both run the tests. `prepublishOnly` runs on the maintainer's machine before a publish. npm does not run it when you install or run the package.
