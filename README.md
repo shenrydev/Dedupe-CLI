@@ -288,11 +288,19 @@ The "Keep record" column of groups-bad.csv names a record that cannot be kept, i
 ```
 
 - That check covers every group of the export the file has a key for, also one that is not marked `merge`.
+- A row number says where a record was when the groups file was saved. So a row you type is taken only where that row of the export still holds the record the groups file shows on it. That is checked by the record ID where `--id` is in use and both hold one, and else by every cell of the record. If the export was sorted or edited since, so that the row now holds another record, the run stops with code 2 and nothing is written:
+
+```
+The "Keep record" column of groups.csv names a record that cannot be kept, in 1 group. Nothing was written. Group key g-e363fa0c0b390600: "row 3", typed on row 2 of that file, names row 3, which no longer holds the record that file shows on row 3. The export has changed or been sorted since the groups file was saved. Name the record by its ID from the --id column, or save the groups file again with "dedupe audit --out" and review that. Type a row of the group, such as "row 4", or a record ID from the --id column, or leave the cell empty to go by --keep.
+```
+
+- The same happens when the line of that row was deleted from the groups file, because what was on it cannot be confirmed. A record ID is looked up by itself, so it names the same record wherever its row is now.
+- The row check needs the "Row in file" column and the columns of the export in the reviewed file, as `audit --out` saves them. A decisions file with one row for each group has neither, so a row typed there is looked up in the export as it is now. Name the record by its ID there if the export may have moved.
 - The rows of one group may name the same record twice, such as `row 4` on one row and `A-1003` on another. Two different records in one group are refused.
 - A record ID needs `--id`. An ID that is on two records of the group is refused, and so is a number that is the ID of one record of the group and the row of another. Write `row 4` for those.
 - A leading `'` that a spreadsheet shows before a formula-like ID is read through.
 - If the export has a column of its own called "Keep record", the groups file holds both, and the last one is the reviewer's.
-- A decisions file with one row for each group, such as one from the browser auditor, can be given a "Keep record" column the same way.
+- A decisions file with one row for each group, such as one from the browser auditor, can be given a "Keep record" column the same way. It holds no column of the export, so its "Keep record" column is the reviewer's, also when the export has a column of that name.
 - `--json` has the number of groups kept this way as `groupsKeptByReview`.
 
 ### health
@@ -463,6 +471,7 @@ How it compares:
 
 - A record is known by the text in its `--id` cell, with the spaces around it left off. Where a record sits in its file does not matter: a record that only moved is unchanged.
 - Cells are compared as text, with the spaces around them left off and nothing else changed. `Acme` and `ACME` differ. So do `1` and `1.0`. No cleaning of names, phones or websites is done here, and no matching is run.
+- One thing is read through: the leading `'` this tool puts before a cell that starts with `=`, `+`, `-` or `@` in every CSV it saves. `'=SUM(A1)` in a saved file is compared as `=SUM(A1)`, the cell it was saved from, and a record ID is read the same way. So an export and the cleaned or merged copy saved from it differ only where a record or a value really changed. Only that exact guard is read through: `'plain` and `plain` differ, and so do `'-5` and `-5`, because a saved file adds no `'` to either. The text result, the CSV, and `changes` and `id` in JSON show such a cell without the guard. `fields` holds the cells as they are in the file.
 - A column is paired with the column of the same name in the other file, in any letter case and at any place. A column that only one file has is listed on its own line and is not counted as a changed field on every row.
 - A record with no ID, with a filler such as N/A for an ID, or with an ID that is on more than one row of either file cannot be paired. Those rows are counted, printed on a line that starts with `Not compared`, and left out of the three lists.
 - Both files have to be read in full. A file cut off at `--max-rows` is refused with code 2, because the rest would look added or removed.
@@ -1065,8 +1074,8 @@ dedupe audit accounts.csv --config weekly.json
 - `dedupe init <file> --out settings.json` writes one from the columns it guesses. See [init](#init).
 - Allowed keys: `name`, `website`, `email`, `phone`, `firstName`, `lastName`, `company`, `address`, `city`, `postal`, `dateColumn`, `id`, `by`, `closeNames`, `emailDomains`, `maxShared`, `maxRows`, `limit`, `keep`, `prefer`.
 - A column is a header in quotes or a position such as `3`. `closeNames` and `emailDomains` are `true` or `false`. `maxShared`, `maxRows` and `limit` are whole numbers.
-- `prefer` is an object of column names and [keep rules](#keep-rules-per-column). It is used by `clean --merge` and ignored by everything else.
-- A settings file cannot name a file to read or write, and cannot turn on `--force`. So it can never cause a write. `--out`, `--removed`, `--merge-map`, `--report` and `--decisions` have to be typed on the command line.
+- `prefer` is an object of column names and [keep rules](#keep-rules-per-column). It is used by `clean --merge`, by `apply --merge` and by `audit --merge-plan`, and ignored by everything else: `clean` and `apply` without `--merge`, `apply --plan`, and every other command.
+- A settings file cannot name a file to read or write, and cannot turn on `--force`. So it can never cause a write. `--out`, `--removed`, `--merge-map`, `--merge-plan`, `--plan`, `--report`, `--decisions`, `--baseline`, `--write-baseline` and `--ignore-values` have to be typed on the command line.
 - An unknown key or a value of the wrong kind is refused with a message that names it.
 - What you type on the command line wins over the file.
 - The limit is 64 KB.

@@ -19,6 +19,13 @@ Changed
 - `--format` on `diff` takes `text`, `csv` or `jsonl`. On `audit` and `health` it is unchanged.
 - `lib/diff.js` is a new file with no file access. `lib/match.js` is unchanged.
 
+Fixed
+
+- A row typed in the "Keep record" column was looked up in the export as it is now, and never checked against the record the reviewer saw. After the export was sorted, `row 3` could keep another record of the group and the run ended with code 0. `apply` now checks a typed row against the groups file: the row of the export has to hold the record the groups file shows on that row, by its ID where `--id` is in use and else by its cells. If it does not, or the groups file no longer shows that row, the run stops with code 2, names the group and the row, and writes nothing. A record ID still names its record after a sort.
+- A decisions file with one row for each group lost its "Keep record" column when the export had a column of that name, so a value such as `row 99` was never looked at. The rule that the reviewed file must hold one more such column than the export now applies only to a file that carries the export's columns.
+- `diff` between an export and a file this tool saved from it reported every formula-like cell as changed, because of the leading `'` a saved CSV gives a cell that starts with `=`, `+`, `-` or `@`, and reported a record with such an ID as one removed and one added. That guard is now read through in cells and IDs before they are compared. An apostrophe a saved file would not have added is still text.
+- The README said keep rules in a settings file are used by `clean --merge` only. They are also used by `apply --merge` and `audit --merge-plan`. Its list of options that have to be typed on the command line now names `--merge-plan`, `--plan`, `--baseline`, `--write-baseline` and `--ignore-values` too.
+
 ## 0.8.0 (2026-12-30)
 
 Added

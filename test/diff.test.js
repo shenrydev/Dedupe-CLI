@@ -448,3 +448,38 @@ test("the help text names diff, --fail-on-change, apply --plan and the Keep reco
   assert.match(help.out, /1 duplicates found with --fail-on-duplicates, or a difference found/);
   assert.doesNotMatch(help.out, /[\u2013\u2014]/);
 });
+
+test("a file this tool saved is not different from its original because of the leading ' on formula-like cells", (t) => {
+  const dir = tempDir(t);
+  const original = path.join(dir, "original.csv");
+  fs.writeFileSync(
+    original,
+    ["Id,Name,Note,Phone", "=A1,Acorn,=SUM(1),+1 555 010 0100", "-b2,Birch,+plus,555", "@c3,Cedar,-minus,555", "+d4,Dogwood,@at,555", "E-5,Elm,'quoted,555"].join("\n") + "\n",
+  );
+  // clean finds no duplicates here, so the saved copy is the same records with the guard added.
+  const saved = path.join(dir, "saved.csv");
+  assert.equal(dedupe("clean", original, "--out", saved, "--id", "Id").code, 0);
+  const text = fs.readFileSync(saved, "utf8");
+  ["'=A1,Acorn,'=SUM(1),+1 555 010 0100", "'-b2,Birch,'+plus", "'@c3,Cedar,'-minus", "'+d4,Dogwood,'@at", "E-5,Elm,'quoted"].forEach((line) => assert.ok(text.includes(line), line));
+  [[original, saved], [saved, original]].forEach(([before, now]) => {
+    const result = dedupe("diff", before, now, "--id", "Id", "--fail-on-change");
+    assert.equal(result.code, 0, result.out);
+    assert.deepEqual(result.lines.slice(4, 8), ["Added:     0", "Removed:   0", "Changed:   0", "Unchanged: 5"]);
+    const json = JSON.parse(dedupe("diff", before, now, "--id", "Id", "--json").out);
+    assert.deepEqual([json.added, json.removed, json.changed, json.unchanged, json.differs], [0, 0, 0, 5, false]);
+  });
+  // A real change next to a guarded cell is still found, and is given as the text without the guard.
+  const edited = path.join(dir, "edited.csv");
+  fs.writeFileSync(edited, text.replace("'=SUM(1)", "'=SUM(2)").replace("'-b2,Birch", "'-b2,Beech"));
+  const lines = dedupe("diff", original, edited, "--id", "Id", "--format", "jsonl").lines.map((line) => JSON.parse(line));
+  assert.deepEqual(lines.map((line) => [line.change, line.id, line.changes]), [
+    ["changed", "=A1", [{ field: "Note", before: "=SUM(1)", now: "=SUM(2)" }]],
+    ["changed", "-b2", [{ field: "Name", before: "Birch", now: "Beech" }]],
+  ]);
+  // The module, on its own: a guard is read through, and an apostrophe that is not a guard is text.
+  const side = (rows) => ({ headers: ["Id", "V"], rows, idColumn: 0 });
+  const result = diff.compare(side([["=1", "@x"], ["2", "'plain"], ["3", "-5"], ["4", "'\tpadded"]]), side([["'=1", "'@x"], ["2", "plain"], ["3", "'-5"], ["4", "padded"]]));
+  assert.deepEqual([result.added.length, result.removed.length, result.unchanged], [0, 0, 2]);
+  // "-5" is a number no saved file guards, so "'-5" is other text. So is "'plain".
+  assert.deepEqual(result.changed.map((entry) => [entry.id, entry.changes[0].before, entry.changes[0].now]), [["2", "'plain", "plain"], ["3", "-5", "'-5"]]);
+});

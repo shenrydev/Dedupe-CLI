@@ -301,3 +301,115 @@ test("readReview lists what was typed for each group, each text once, with the r
   // A short row does not break the read.
   assert.equal(keys.readReview(headers, [["g-1", "merge"]]).keepPicks.size, 0);
 });
+
+// A row number says where a record was when the groups file was saved. When
+// the export has been sorted since, the same number is another record.
+function swappable(dir) {
+  const head = "Id,Name,Email,Notes";
+  const acorn = "3,Acorn Ltd,a@acorn.example,first";
+  const limited = "77,Acorn Limited,a@acorn.example,second";
+  const birch = "5,Birch,b@birch.example,third";
+  const a = path.join(dir, "a.csv");
+  const b = path.join(dir, "b.csv");
+  fs.writeFileSync(a, [head, acorn, limited, birch].join("\r\n") + "\r\n");
+  fs.writeFileSync(b, [head, limited, acorn, birch].join("\r\n") + "\r\n");
+  return { a, b };
+}
+
+test("a row typed in Keep record is refused when the export has moved and that row now holds another record", (t) => {
+  const dir = tempDir(t);
+  const { a, b } = swappable(dir);
+  const withId = { file: a, audit: ["--id", "Id"] };
+  const reviewed = review(dir, [{ row: 2, decision: "merge", keep: "row 3" }], withId);
+  const key = table(reviewed).rows[0][5];
+  assert.match(key, /^g-[0-9a-f]{16}$/);
+  // On the export the review was made on, row 3 is the record the file shows.
+  const same = path.join(dir, "same.csv");
+  const fine = dedupe("apply", a, "--decisions", reviewed, "--out", same, "--id", "Id");
+  assert.equal(fine.code, 0, fine.err);
+  assert.deepEqual(table(same).rows.map((row) => row[0]), ["77", "5"]);
+  // Rows 2 and 3 have changed places. Row 3 is now the record the reviewer did not choose.
+  const refuse = (file, decisions, ...id) => {
+    const out = path.join(dir, `moved-${++serial}.csv`);
+    const removed = path.join(dir, `moved-removed-${serial}.csv`);
+    const result = dedupe("apply", file, "--decisions", decisions, "--out", out, "--removed", removed, ...id);
+    assert.equal(result.code, 2, result.out);
+    assert.equal(result.out, "");
+    assert.match(result.err, /names a record that cannot be kept, in 1 group\. Nothing was written\./);
+    assert.equal(fs.existsSync(out), false);
+    assert.equal(fs.existsSync(removed), false);
+    return result;
+  };
+  const moved = refuse(b, reviewed, "--id", "Id");
+  assert.ok(moved.err.includes(`Group key ${key}: "row 3", typed on row 2 of that file, names row 3, which no longer holds the record that file shows on row 3.`), moved.err);
+  assert.match(moved.err, /The export has changed or been sorted since the groups file was saved\./);
+  // A bare row number is a row too.
+  const bare = refuse(b, review(dir, [{ row: 3, decision: "merge", keep: "2" }], withId), "--id", "Id");
+  assert.match(bare.err, /"2", typed on row 3 of that file, names row 2, which no longer holds the record that file shows on row 2\./);
+  // Without an ID column the record is known by its cells.
+  const noId = { file: a, audit: [] };
+  const plain = review(dir, [{ row: 2, decision: "merge", keep: "row 3" }], noId);
+  assert.equal(dedupe("apply", a, "--decisions", plain, "--out", path.join(dir, "plain.csv")).code, 0);
+  assert.match(refuse(b, plain).err, /names row 3, which no longer holds the record that file shows on row 3\./);
+  // The check covers a group that is not marked merge, like every other check of the column.
+  refuse(b, review(dir, [{ row: 2, keep: "row 2" }], withId), "--id", "Id");
+});
+
+test("a record ID typed in Keep record still names its record after the export is sorted", (t) => {
+  const dir = tempDir(t);
+  const { a, b } = swappable(dir);
+  const reviewed = review(dir, [{ row: 2, decision: "merge", keep: "77" }], { file: a, audit: ["--id", "Id"] });
+  [a, b].forEach((file, index) => {
+    const out = path.join(dir, `by-id-${index}.csv`);
+    const result = dedupe("apply", file, "--decisions", reviewed, "--out", out, "--id", "Id");
+    assert.equal(result.code, 0, result.err);
+    assert.match(result.out, /keeping the record named in the decisions file in the group$/m);
+    assert.deepEqual(table(out).rows.map((row) => row[0]).sort(), ["5", "77"]);
+  });
+});
+
+test("a typed row is not checked against cells a saved file guards, and a groups file that no longer shows the row is refused", (t) => {
+  const dir = tempDir(t);
+  const file = path.join(dir, "guarded.csv");
+  // The ID and a note start like a formula, so the groups file holds them with a leading '.
+  fs.writeFileSync(file, ["Id,Name,Email,Notes", "-3,Acorn Ltd,a@acorn.example,=first", "@77,Acorn Limited,a@acorn.example, +second "].join("\r\n") + "\r\n");
+  const options = { file, audit: ["--id", "Id"] };
+  const reviewed = review(dir, [{ row: 2, decision: "merge", keep: "row 3" }], options);
+  assert.equal(table(reviewed).rows[1][7], "'@77");
+  const out = path.join(dir, "out.csv");
+  const result = dedupe("apply", file, "--decisions", reviewed, "--out", out, "--id", "Id");
+  assert.equal(result.code, 0, result.err);
+  assert.deepEqual(table(out).rows.map((row) => row[0]), ["'@77"]);
+  // The reviewer deleted the line of row 3, so what was on it cannot be confirmed.
+  const cut = review(dir, [{ row: 2, decision: "merge", keep: "row 3" }], Object.assign({ edit: (rows) => rows.filter((row) => row[4] !== "3") }, options));
+  const gone = dedupe("apply", file, "--decisions", cut, "--out", path.join(dir, "cut.csv"), "--id", "Id");
+  assert.equal(gone.code, 2);
+  assert.match(gone.err, /"row 3", typed on row 2 of that file, names row 3, and that file does not show row 3 in this group, so the record cannot be confirmed\./);
+  assert.equal(fs.existsSync(path.join(dir, "cut.csv")), false);
+});
+
+test("a decisions file with one row per group keeps its Keep record column when the export has a column of that name", (t) => {
+  const dir = tempDir(t);
+  const file = path.join(dir, "own.csv");
+  fs.writeFileSync(file, ["Id,Name,Email,Keep record", "1,Acorn Ltd,a@acorn.example,yes", "2,Acorn Limited,a@acorn.example,no"].join("\r\n") + "\r\n");
+  const groups = path.join(dir, "groups.csv");
+  assert.equal(dedupe("audit", file, "--out", groups, "--id", "Id").code, 0);
+  const key = table(groups).rows[0][5];
+  const decide = (keep) => {
+    const decisions = path.join(dir, `decisions-${++serial}.csv`);
+    fs.writeFileSync(decisions, csv.serialize([["Group key", "Decision", "Keep record"], [key, "merge", keep]]) + "\r\n");
+    const out = path.join(dir, `out-${serial}.csv`);
+    return Object.assign(dedupe("apply", file, "--decisions", decisions, "--out", out, "--id", "Id"), { file: out });
+  };
+  const bad = decide("row 99");
+  assert.equal(bad.code, 2, bad.out);
+  assert.match(bad.err, /"row 99", typed on row 2 of that file, is not a row of the group/);
+  assert.equal(fs.existsSync(bad.file), false);
+  const good = decide("row 3");
+  assert.equal(good.code, 0, good.err);
+  assert.match(good.out, /keeping the record named in the decisions file in the group$/m);
+  assert.deepEqual(table(good.file).rows, [["2", "Acorn Limited", "a@acorn.example", "no"]]);
+  // The rule of one more than the export is for a file that carries the export's columns.
+  assert.equal(keys.keepRecordColumn(["Group key", "Decision", "Keep record"], ["Id", "Name", "Email", "Keep record"]), 2);
+  assert.equal(keys.keepRecordColumn(["Group key", "Decision", "Id", "Name", "Email", "Keep record"], ["Id", "Name", "Email", "Keep record"]), -1);
+});
