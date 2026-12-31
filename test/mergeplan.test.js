@@ -41,7 +41,9 @@ function planOf(t, file, ...more) {
   const result = dedupe("audit", file, "--merge-plan", target, ...more);
   assert.equal(result.code, 0, result.err);
   const parsed = csv.parse(fs.readFileSync(target, "utf8"));
-  assert.deepEqual(parsed.headers, HEADERS);
+  // The columns of 0.8.0 are where they were. "Check" was added at the end in 0.9.0.
+  assert.deepEqual(parsed.headers, HEADERS.concat(["Check"]));
+  parsed.rows.forEach((row) => assert.match(row[HEADERS.length], /^p-[0-9a-f]{16}$/));
   return { result, target, rows: parsed.rows.map((row) => Object.fromEntries(HEADERS.map((header, index) => [header, row[index]]))) };
 }
 
@@ -266,7 +268,7 @@ test("the plan works with --baseline and --decisions, and holds the groups the r
   const empty = path.join(dir, "empty-plan.csv");
   const none = dedupe("audit", write(dir, "none.csv", ["Name,Email", "A,a@a.example", "B,b@b.example"]), "--merge-plan", empty);
   assert.equal(none.code, 0);
-  assert.equal(fs.readFileSync(empty, "utf8").trim(), HEADERS.join(","));
+  assert.equal(fs.readFileSync(empty, "utf8").trim(), HEADERS.concat(["Check"]).join(","));
   assert.match(none.out, /0 groups, 0 empty cells to fill/);
 });
 
