@@ -341,16 +341,16 @@ test("a row typed in Keep record is refused when the export has moved and that r
     return result;
   };
   const moved = refuse(b, reviewed, "--id", "Id");
-  assert.ok(moved.err.includes(`Group key ${key}: "row 3", typed on row 2 of that file, names row 3, which no longer holds the record that file shows on row 3.`), moved.err);
-  assert.match(moved.err, /The export has changed or been sorted since the groups file was saved\./);
+  assert.ok(moved.err.includes(`Group key ${key}: "row 3", typed on row 2 of that file, names row 3, and row 3 of the export does not match the record that file shows on row 3.`), moved.err);
+  assert.match(moved.err, /The export may have changed or been sorted since the groups file was saved, or a spreadsheet program may have reformatted the groups file when it saved it\. Name the record by its ID from the --id column, or save the groups file again with "dedupe audit --out" and review that\./);
   // A bare row number is a row too.
   const bare = refuse(b, review(dir, [{ row: 3, decision: "merge", keep: "2" }], withId), "--id", "Id");
-  assert.match(bare.err, /"2", typed on row 3 of that file, names row 2, which no longer holds the record that file shows on row 2\./);
+  assert.match(bare.err, /"2", typed on row 3 of that file, names row 2, and row 2 of the export does not match the record that file shows on row 2\./);
   // Without an ID column the record is known by its cells.
   const noId = { file: a, audit: [] };
   const plain = review(dir, [{ row: 2, decision: "merge", keep: "row 3" }], noId);
   assert.equal(dedupe("apply", a, "--decisions", plain, "--out", path.join(dir, "plain.csv")).code, 0);
-  assert.match(refuse(b, plain).err, /names row 3, which no longer holds the record that file shows on row 3\./);
+  assert.match(refuse(b, plain).err, /names row 3, and row 3 of the export does not match the record that file shows on row 3\./);
   // The check covers a group that is not marked merge, like every other check of the column.
   refuse(b, review(dir, [{ row: 2, keep: "row 2" }], withId), "--id", "Id");
 });
@@ -412,4 +412,121 @@ test("a decisions file with one row per group keeps its Keep record column when 
   // The rule of one more than the export is for a file that carries the export's columns.
   assert.equal(keys.keepRecordColumn(["Group key", "Decision", "Keep record"], ["Id", "Name", "Email", "Keep record"]), 2);
   assert.equal(keys.keepRecordColumn(["Group key", "Decision", "Id", "Name", "Email", "Keep record"], ["Id", "Name", "Email", "Keep record"]), -1);
+});
+
+// Saves the groups of an export, types one Keep record value, and applies the
+// result to another file. Returns the run, and the file it would have written.
+function typedRow(dir, lines, moved, options) {
+  const a = path.join(dir, `typed-a-${++serial}.csv`);
+  const b = path.join(dir, `typed-b-${serial}.csv`);
+  fs.writeFileSync(a, lines.join("\r\n") + "\r\n");
+  fs.writeFileSync(b, moved.join("\r\n") + "\r\n");
+  const id = (options && options.id) || [];
+  const reviewed = review(dir, [{ row: 2, decision: "merge", keep: (options && options.keep) || "row 2" }], { file: a, audit: id, edit: options && options.edit });
+  const apply = (file) => {
+    const out = path.join(dir, `typed-out-${++serial}.csv`);
+    return Object.assign(dedupe("apply", file, "--decisions", reviewed, "--out", out, ...id), { file: out });
+  };
+  return { same: apply(a), moved: apply(b), reviewed };
+}
+
+const REFUSED = /names row 2, and row 2 of the export does not match the record that file shows on row 2\. The export may have changed or been sorted since the groups file was saved, or a spreadsheet program may have reformatted the groups file when it saved it\. Name the record by its ID from the --id column, or save the groups file again with "dedupe audit --out" and review that\./;
+
+test("a typed row is checked when a column name of the export starts like a formula, and refused when the export's columns cannot be found", (t) => {
+  const dir = tempDir(t);
+  const head = "Name,Website,@handle";
+  const inc = "Acme Inc,acme.example,@acme";
+  const plain = "Acme,acme.example,";
+  const zed = "Zed,zed.example,";
+  const runs = typedRow(dir, [head, inc, plain, zed], [head, plain, inc, zed]);
+  // The groups file holds the column name with the guard.
+  assert.ok(table(runs.reviewed).headers.includes("'@handle"));
+  assert.equal(runs.same.code, 0, runs.same.err);
+  assert.deepEqual(table(runs.same.file).rows.map((row) => row[0]), ["Acme Inc", "Zed"]);
+  // Rows 2 and 3 changed places: row 2 is now the record the reviewer did not choose.
+  assert.equal(runs.moved.code, 2, runs.moved.out);
+  assert.equal(runs.moved.out, "");
+  assert.match(runs.moved.err, REFUSED);
+  assert.equal(fs.existsSync(runs.moved.file), false);
+  // The module: a guarded name is the name it was saved from, on both sides.
+  const groupsHead = ["Group", "Match", "Why", "Suggested action", "Row in file", "Group key", "Decision"];
+  assert.deepEqual(keys.exportColumns(groupsHead.concat(["Name", "Website", "'@handle", "Keep record"]), ["Name", "Website", "@handle"]), [7, 8, 9]);
+  assert.deepEqual(keys.exportColumns(["Row in file", "Group key", "Decision", "'=Total", "'-Id", "'+x", "Keep record"], ["-Id", "=Total", "+x"]), [4, 3, 5]);
+  assert.deepEqual(keys.exportColumns(["Group key", "Decision", "'@handle"], ["'@handle"]), [2]);
+  // A groups file that shows rows but not the columns of the export cannot confirm a typed row.
+  const renamed = typedRow(dir, [head, inc, plain, zed], [head, plain, inc, zed], { edit: (rows) => [rows[0].map((name) => (name === "Website" ? "Site" : name))].concat(rows.slice(1)) });
+  [renamed.same, renamed.moved].forEach((result) => {
+    assert.equal(result.code, 2, result.out);
+    assert.equal(result.out, "");
+    assert.match(result.err, /"row 2", typed on row 2 of that file, names row 2, and that file does not hold every column of the export by its name, so the record cannot be confirmed\. Name the record by its ID from the --id column, or save the groups file again with "dedupe audit --out" and review that\./);
+    assert.equal(fs.existsSync(result.file), false);
+  });
+  const seen = keys.readReview(groupsHead.concat(["Name", "Site", "Keep record"]), [["1", "", "", "", "2", "g-1", "merge", "A", "a.example", "row 2"]], ["Name", "Website"]);
+  assert.deepEqual([seen.seen.columns, seen.seen.rows.size], [null, 0]);
+  // A decisions file with one row for each group shows no rows at all, as before.
+  assert.equal(keys.readReview(["Group key", "Decision", "Keep record"], [["g-1", "merge", "row 2"]], ["Name", "Website"]).seen, null);
+});
+
+test("a typed row is not confirmed by an ID that is a filler or that is on several rows", (t) => {
+  const dir = tempDir(t);
+  const head = "Id,Name,Website,Notes";
+  const filler = typedRow(dir, [head, "N/A,Acme Inc,acme.example,first", "N/A,Acme,acme.example,second"], [head, "N/A,Acme,acme.example,second", "N/A,Acme Inc,acme.example,first"], { id: ["--id", "Id"] });
+  assert.equal(filler.same.code, 0, filler.same.err);
+  assert.deepEqual(table(filler.same.file).rows, [["N/A", "Acme Inc", "acme.example", "first"]]);
+  assert.equal(filler.moved.code, 2, filler.moved.out);
+  assert.match(filler.moved.err, REFUSED);
+  assert.equal(fs.existsSync(filler.moved.file), false);
+  // One ID pasted down the column is not an ID either.
+  const pasted = typedRow(dir, [head, "7,Acme Inc,acme.example,first", "7,Acme,acme.example,second", "7,Zed,zed.example,third"], [head, "7,Acme,acme.example,second", "7,Acme Inc,acme.example,first", "7,Zed,zed.example,third"], { id: ["--id", "Id"] });
+  assert.equal(pasted.same.code, 0, pasted.same.err);
+  assert.deepEqual(table(pasted.same.file).rows.map((row) => row[3]), ["first", "third"]);
+  assert.equal(pasted.moved.code, 2, pasted.moved.out);
+  assert.match(pasted.moved.err, REFUSED);
+  // A real ID next to a filler: the row with the filler is known by its values.
+  const mixed = typedRow(dir, [head, "N/A,Acme Inc,acme.example,first", "A-2,Acme,acme.example,second"], [head, "A-2,Acme,acme.example,second", "N/A,Acme Inc,acme.example,first"], { id: ["--id", "Id"] });
+  assert.equal(mixed.same.code, 0, mixed.same.err);
+  assert.equal(mixed.moved.code, 2, mixed.moved.out);
+  assert.match(mixed.moved.err, REFUSED);
+});
+
+test("a groups file a spreadsheet program reformatted is still applied, and a record that moved is still refused", (t) => {
+  const dir = tempDir(t);
+  const head = "Name,Website,Zip,Since,Notes";
+  const one = "Acme Inc,acme.example,02134,2026-01-05,first ";
+  const two = "Acme Holdings,acme.example,02134,2026-02-06,second";
+  const zed = "Zed,zed.example,90210,2026-03-07,third";
+  // What a spreadsheet program does to a file it opens and saves again.
+  const resaved = (rows) =>
+    rows.map((row, index) =>
+      index === 0 ? row : row.map((cell) => (cell === "02134" ? "2134" : cell === "2026-01-05" ? "1/5/2026" : cell === "2026-02-06" ? "2/6/2026" : String(cell).trim().replace(/^Acme Inc$/, "ACME  INC."))),
+    );
+  const runs = typedRow(dir, [head, one, two, zed], [head, two, one, zed], { edit: resaved });
+  assert.ok(fs.readFileSync(runs.reviewed, "utf8").includes("ACME  INC.,acme.example,2134,1/5/2026,first,"));
+  assert.equal(runs.same.code, 0, runs.same.err);
+  assert.match(runs.same.out, /keeping the record named in the decisions file in the group$/m);
+  assert.deepEqual(table(runs.same.file).rows.map((row) => row[4]), ["first ", "third"]);
+  // The two records changed places.
+  assert.equal(runs.moved.code, 2, runs.moved.out);
+  assert.match(runs.moved.err, REFUSED);
+  assert.equal(fs.existsSync(runs.moved.file), false);
+  // Two records with the same matched values are told apart by the cells in which they differ: here Notes.
+  const twin = "Acme Inc,acme.example,02134,2026-01-05,second";
+  const twins = typedRow(dir, [head, one, twin, zed], [head, twin, one, zed], { edit: resaved });
+  assert.equal(twins.same.code, 0, twins.same.err);
+  assert.deepEqual(table(twins.same.file).rows.map((row) => row[4]), ["first ", "third"]);
+  assert.equal(twins.moved.code, 2, twins.moved.out);
+  assert.match(twins.moved.err, REFUSED);
+  // The limit: where such twins differ only in a cell the spreadsheet program rewrote, the row cannot be confirmed.
+  const other = "Acme Inc.,acme.example,02135,2026-01-05,first";
+  const limit = typedRow(dir, [head, one, other, zed], [head, one, other, zed], { edit: (rows) => rows.map((row, index) => (index === 0 ? row : row.map((cell) => (/^0213\d$/.test(cell) ? cell.slice(1) : cell)))) });
+  assert.equal(limit.same.code, 2, limit.same.out);
+  assert.match(limit.same.err, REFUSED);
+  // Rows that are the same in every cell are one record twice: either may be named.
+  const copy = typedRow(dir, [head, one, one, zed], [head, one, one, zed], { edit: resaved });
+  assert.equal(copy.same.code, 0, copy.same.err);
+  // With an ID column in use the ID decides, whatever happened to the other cells.
+  const withId = typedRow(dir, ["Id," + head, "A-1," + one, "A-2," + two], ["Id," + head, "A-2," + two, "A-1," + one], { id: ["--id", "Id"], edit: resaved });
+  assert.equal(withId.same.code, 0, withId.same.err);
+  assert.equal(withId.moved.code, 2, withId.moved.out);
+  assert.match(withId.moved.err, REFUSED);
 });

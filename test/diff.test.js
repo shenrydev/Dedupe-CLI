@@ -483,3 +483,34 @@ test("a file this tool saved is not different from its original because of the l
   // "-5" is a number no saved file guards, so "'-5" is other text. So is "'plain".
   assert.deepEqual(result.changed.map((entry) => [entry.id, entry.changes[0].before, entry.changes[0].now]), [["2", "'plain", "plain"], ["3", "-5", "'-5"]]);
 });
+
+test("a column name that starts like a formula is the same column in an export and in the copy saved from it", (t) => {
+  const dir = tempDir(t);
+  const original = path.join(dir, "original.csv");
+  fs.writeFileSync(original, ["-Id,Name,@handle,=Total", "1,Acorn,@acorn,5", "2,Birch,@birch,6"].join("\n") + "\n");
+  const saved = path.join(dir, "saved.csv");
+  assert.equal(dedupe("clean", original, "--out", saved, "--id=-Id").code, 0);
+  const text = fs.readFileSync(saved, "utf8");
+  assert.ok(text.startsWith("'-Id,Name,'@handle,'=Total"), text);
+  [[original, saved], [saved, original]].forEach(([before, now]) => {
+    // The ID column is found by the name the export has, and by the name the saved copy has.
+    ["--id=-Id", "--id='-Id"].forEach((id) => {
+      const result = dedupe("diff", before, now, id, "--fail-on-change");
+      assert.equal(result.code, 0, result.out + result.err);
+      assert.equal(result.out.includes("Columns only in"), false, result.out);
+      assert.deepEqual(result.lines.filter((line) => /^(Added|Removed|Changed|Unchanged):/.test(line)), ["Added:     0", "Removed:   0", "Changed:   0", "Unchanged: 2"]);
+      const json = JSON.parse(dedupe("diff", before, now, id, "--json").out);
+      assert.deepEqual([json.added, json.removed, json.changed, json.unchanged, json.differs], [0, 0, 0, 2, false]);
+    });
+  });
+  // A real change in such a column is found, under the name without the guard.
+  const edited = path.join(dir, "edited.csv");
+  fs.writeFileSync(edited, text.replace("'@birch", "'@beech"));
+  const changed = dedupe("diff", original, edited, "--id=-Id", "--fail-on-change", "--format", "jsonl");
+  assert.equal(changed.code, 1);
+  assert.deepEqual(changed.lines.map((line) => JSON.parse(line)).map((line) => [line.change, line.id, line.changes]), [["changed", "2", [{ field: "@handle", before: "@birch", now: "@beech" }]]]);
+  // The module, on its own. A name no saved file would guard is another name.
+  const result = diff.compare({ headers: ["Id", "@a", "plain", "-5"], rows: [["1", "x", "y", "z"]], idColumn: 0 }, { headers: ["Id", "'@a", "'plain", "'-5"], rows: [["1", "x", "y", "z"]], idColumn: 0 });
+  assert.deepEqual(result.columns, { compared: ["@a"], added: ["'plain", "'-5"], removed: ["plain", "-5"] });
+  assert.equal(diff.compare({ headers: ["'=Id", "V"], rows: [["1", "x"]], idColumn: 0 }, { headers: ["=Id", "V"], rows: [["1", "x"]], idColumn: 0 }).idField, "=Id");
+});
